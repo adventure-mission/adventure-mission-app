@@ -3,9 +3,10 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
-import { getTodayLocalDateStr } from '@/lib/dateUtils';
+import { getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
 import { ArrowLeft, Save, Calendar, Clock, MapPin as MapPinIcon, Users, FileText, CheckSquare, Target, Settings, Sparkles, Plus } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import ChildBottomNav from '@/components/child/ChildBottomNav';
 
 function QuestForm() {
   const router = useRouter();
@@ -218,7 +219,7 @@ function QuestForm() {
   if (!mounted) return null;
 
   return (
-    <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-12 select-none">
+    <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-24 select-none">
       <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center gap-4 z-10 shadow-sm">
         <button onClick={() => router.push(backUrl)} className="text-text-muted hover:text-text-main">
           <ArrowLeft className="w-6 h-6" />
@@ -257,7 +258,7 @@ function QuestForm() {
                 const nextState = !isRecurring;
                 setIsRecurring(nextState);
                 if (nextState) {
-                  const currentDay = new Date(date || Date.now()).getDay();
+                  const currentDay = date ? parseLocalDateStr(date).getDay() : new Date().getDay();
                   setRecurrenceDays([currentDay]);
                 } else {
                   setRecurrenceDays([]);
@@ -369,27 +370,31 @@ function QuestForm() {
               </div>
 
               {isTimeRangeActive && (
-                <div className="flex items-center justify-center gap-3 bg-gray-50 border border-gray-100 p-4 rounded-2xl animate-fade-in">
-                  <select
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    className="px-3 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
-                  >
-                    {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
-                      <option key={h} value={h}>{h}</option>
-                    ))}
-                  </select>
-                  <span className="text-xs font-bold text-text-muted">時 から</span>
-                  <select
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    className="px-3 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
-                  >
-                    {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
-                      <option key={h} value={h}>{h}</option>
-                    ))}
-                  </select>
-                  <span className="text-xs font-bold text-text-muted">時 まで</span>
+                <div className="flex items-center justify-center flex-wrap gap-2 bg-gray-50 border border-gray-100 p-3.5 rounded-2xl animate-fade-in">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <select
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="px-2.5 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
+                    >
+                      {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                    <span className="text-xs font-bold text-text-muted">時から</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <select
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                      className="px-2.5 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
+                    >
+                      {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                    <span className="text-xs font-bold text-text-muted">時まで</span>
+                  </div>
                 </div>
               )}
             </div>
@@ -582,6 +587,7 @@ function QuestForm() {
         </button>
 
       </form>
+      {fromParam !== 'dashboard' && <ChildBottomNav />}
     </div>
   );
 }

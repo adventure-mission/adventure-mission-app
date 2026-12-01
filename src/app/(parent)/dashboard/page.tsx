@@ -27,18 +27,6 @@ export default function ParentDashboard() {
     deleteWish,
   } = useAppStore();
 
-  // 多色鉛筆の星補填（消えてしまった星19個を補填し40個にする）
-  React.useEffect(() => {
-    const target = wishes.find((w) => w.title.includes('多色鉛筆') && w.allocated_stars < 40);
-    if (target) {
-      const isFull = 40 >= target.required_stars;
-      updateWish(target.id, {
-        allocated_stars: 40,
-        status: isFull ? 'ready_to_grant' : target.status,
-      });
-    }
-  }, [wishes, updateWish]);
-
   const [reviewStarsMap, setReviewStarsMap] = useState<Record<string, number>>({});
 
   // 子供のトータル星数
@@ -200,12 +188,12 @@ export default function ParentDashboard() {
       <div className="p-6 space-y-6">
         
         {/* 子供の状況カード */}
-        <section className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
-          <h2 className="text-sm font-bold text-text-muted mb-4">{profile?.display_name || '礼'} のステータス</h2>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-yellow-50 flex items-center justify-center">
-                <Star className="w-7 h-7 text-yellow-500 fill-yellow-400" />
+        <section className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm">
+          <h2 className="text-sm font-bold text-text-muted mb-3">{profile?.display_name || '礼'} のステータス</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-11 h-11 rounded-full bg-yellow-50 flex items-center justify-center shrink-0">
+                <Star className="w-6 h-6 text-yellow-500 fill-yellow-400" />
               </div>
               <div>
                 <span className="text-2xl font-black text-text-main">{childStars}</span>
@@ -214,14 +202,14 @@ export default function ParentDashboard() {
             </div>
 
             {/* ストリーク表示 */}
-            <div className="flex items-center gap-2.5 bg-orange-50 border border-orange-200/80 px-3.5 py-2 rounded-2xl">
-              <div className="w-9 h-9 rounded-full bg-orange-100 flex items-center justify-center text-orange-600">
-                <Flame className="w-5 h-5 fill-orange-500 text-orange-500" />
+            <div className="flex items-center gap-2 bg-orange-50 border border-orange-200/80 px-3 py-1.5 rounded-2xl">
+              <div className="w-8 h-8 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 shrink-0">
+                <Flame className="w-4 h-4 fill-orange-500 text-orange-500" />
               </div>
               <div>
                 <div className="flex items-baseline gap-1">
-                  <span className="text-lg font-black text-orange-700">{streakInfo.currentStreak}</span>
-                  <span className="text-xs font-bold text-orange-700">日連続</span>
+                  <span className="text-base font-black text-orange-700">{streakInfo.currentStreak}</span>
+                  <span className="text-[11px] font-bold text-orange-700">日連続</span>
                 </div>
                 <span className="text-[10px] font-bold text-orange-600 block -mt-0.5">
                   {streakInfo.isTodayCompleted ? '🎉 今日達成!' : `今日あと${Math.max(0, streakInfo.todayTotalCount - streakInfo.todayPendingOrDoneCount)}件`}
@@ -232,13 +220,13 @@ export default function ParentDashboard() {
             {/* お休みモードスイッチ */}
             <button
               onClick={toggleSleepMode}
-              className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-bold border transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
                 isSleepMode
                   ? 'bg-slate-800 text-yellow-300 border-slate-900 shadow-inner'
                   : 'bg-white text-slate-600 border-gray-200 shadow-sm'
               }`}
             >
-              <Moon className={`w-4 h-4 ${isSleepMode ? 'fill-yellow-300' : ''}`} />
+              <Moon className={`w-3.5 h-3.5 ${isSleepMode ? 'fill-yellow-300' : ''}`} />
               <span>{isSleepMode ? 'お休み中' : 'お休みに設定'}</span>
             </button>
           </div>
@@ -279,12 +267,12 @@ export default function ParentDashboard() {
               {readyWishesGrant.map((wish) => (
                 <div
                   key={wish.id}
-                  className="bg-white rounded-2xl p-4 border border-emerald-200 shadow-xs flex items-center justify-between gap-4"
+                  className="bg-white rounded-2xl p-4 border border-emerald-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <h4 className="font-bold text-gray-900 text-base flex items-center gap-1.5">
                       <span>🎁</span>
-                      <span>{wish.title}</span>
+                      <span className="truncate">{wish.title}</span>
                     </h4>
                     <span className="text-xs text-emerald-700 font-bold block mt-0.5">
                       ★{wish.required_stars}個 満タン達成！
@@ -293,7 +281,7 @@ export default function ParentDashboard() {
 
                   <button
                     onClick={() => handleGrantWish(wish.id)}
-                    className="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs rounded-2xl shadow-md shadow-emerald-200 active:scale-95 transition-all flex items-center gap-1.5 shrink-0"
+                    className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs rounded-2xl shadow-md shadow-emerald-200 active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0"
                   >
                     <Sparkles className="w-4 h-4" />
                     <span>プレゼント完了（引き換え）！🎁</span>
@@ -324,7 +312,7 @@ export default function ParentDashboard() {
                     childName: profile?.display_name || '礼',
                     difficulty: q.difficulty,
                     bonusStars: q.isEventJudgmentDay ? (q.bonusStars ?? 5) : 0,
-                    completedAt: new Date().toISOString(),
+                    completedAt: q.completedAt || new Date().toISOString(),
                     type: q.type,
                   }}
                   onApprove={handleApproveQuest}

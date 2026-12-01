@@ -1,5 +1,5 @@
 import { RegisteredQuest } from '@/types';
-import { formatLocalDate } from './dateUtils';
+import { formatLocalDate, parseLocalDateStr } from './dateUtils';
 
 export interface StreakInfo {
   currentStreak: number;
@@ -39,21 +39,23 @@ export function calculateStreak(quests: RegisteredQuest[], baseDate = new Date()
   const todayStr = getOffsetDateStr(0, baseDate);
   const dayNames = ['日', '月', '火', '水', '木', '金', '土'];
 
-  // 1. 今日の達成状況
+  // 1. 今日の達成状況（「お休み(skipped)」を除いた予定で判定）
   const todayQuests = quests.filter((q) => q.date === todayStr && !q.isRecurring);
-  const todayTotalCount = todayQuests.length;
-  const todayPendingOrDoneCount = todayQuests.filter(
+  const activeTodayQuests = todayQuests.filter((q) => q.status !== 'skipped');
+  const todayTotalCount = activeTodayQuests.length;
+  const todayPendingOrDoneCount = activeTodayQuests.filter(
     (q) => q.status === 'completed' || q.status === 'pending'
   ).length;
   const isTodayCompleted = todayTotalCount > 0 && todayPendingOrDoneCount === todayTotalCount;
 
-  // 各日付の判定関数
+  // 各日付の判定関数（「お休み」以外の予定が1件以上あり、かつ全件完了/確認中の場合達成）
   const isDayAchieved = (dateStr: string): { achieved: boolean; hasQuests: boolean } => {
     const dayQuests = quests.filter((q) => q.date === dateStr && !q.isRecurring);
-    if (dayQuests.length === 0) {
+    const activeQuests = dayQuests.filter((q) => q.status !== 'skipped');
+    if (activeQuests.length === 0) {
       return { achieved: false, hasQuests: false };
     }
-    const allDone = dayQuests.every((q) => q.status === 'completed' || q.status === 'pending');
+    const allDone = activeQuests.every((q) => q.status === 'completed' || q.status === 'pending');
     return { achieved: allDone, hasQuests: true };
   };
 
@@ -112,7 +114,7 @@ export function calculateStreak(quests: RegisteredQuest[], baseDate = new Date()
   for (const dateStr of allDates) {
     const { achieved, hasQuests } = isDayAchieved(dateStr);
     if (hasQuests && achieved) {
-      const currDate = new Date(dateStr);
+      const currDate = parseLocalDateStr(dateStr);
       if (prevDate) {
         const diffDays = Math.round((currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24));
         if (diffDays === 1 || diffDays === 2) {

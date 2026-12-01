@@ -404,7 +404,7 @@ export default function AnalyticsPage() {
         <section className="space-y-3">
           <h2 className="text-base font-bold text-text-main flex items-center gap-1.5 px-1">
             <BookOpen className="w-5 h-5 text-quest-routine" />
-            できたこと日記のカレンダー 📅
+            日記カレンダー 📅
           </h2>
           <DiaryCalendar diaries={diaries} isParentView={true} />
         </section>

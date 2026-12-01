@@ -215,10 +215,17 @@ export const useAppStore = create<AppState>()(
       })),
 
       updateQuestStatus: (id, status, stamp) => {
+        const nowIso = new Date().toISOString();
         set((state) => ({
           quests: state.quests.map((q) => (
             q.id === id
-              ? { ...q, status, ...(stamp ? { stamp, stampViewed: false } : {}) }
+              ? {
+                  ...q,
+                  status,
+                  ...(status === 'pending' ? { completedAt: nowIso } : {}),
+                  ...(status === 'todo' ? { completedAt: undefined } : {}),
+                  ...(stamp ? { stamp, stampViewed: false } : {}),
+                }
               : q
           ))
         }));
@@ -300,6 +307,8 @@ export const useAppStore = create<AppState>()(
                 promise: updated.promise !== undefined ? updated.promise : q.promise,
                 reward: updated.reward !== undefined ? updated.reward : q.reward,
                 difficulty: updated.difficulty !== undefined ? updated.difficulty : q.difficulty,
+                isEventJudgmentDay: updated.isEventJudgmentDay !== undefined ? updated.isEventJudgmentDay : q.isEventJudgmentDay,
+                bonusStars: updated.bonusStars !== undefined ? updated.bonusStars : q.bonusStars,
               };
               updatedQuests.push(u);
               return u;
@@ -494,7 +503,16 @@ export const useAppStore = create<AppState>()(
       syncFromRemote: ({ quests, diaries, profile }) => set((state) => {
         const updates: Partial<AppState> = {};
         if (quests !== undefined) {
-          updates.quests = quests;
+          const existingMap = new Map(state.quests.map((q) => [q.id, q]));
+          updates.quests = quests.map((q) => {
+            const local = existingMap.get(q.id);
+            if (!local) return q;
+            return {
+              ...q,
+              stampViewed: local.stampViewed ?? q.stampViewed,
+              completedAt: local.completedAt ?? q.completedAt,
+            };
+          });
         }
         if (diaries !== undefined) {
           updates.diaries = diaries;
@@ -508,6 +526,7 @@ export const useAppStore = create<AppState>()(
               display_name: profile.display_name || state.profile?.display_name || '礼',
               total_stars: profile.total_stars ?? state.profile?.total_stars ?? 12,
               is_sleep_mode: profile.is_sleep_mode ?? state.isSleepMode,
+              last_all_clear_bonus_date: profile.last_all_clear_bonus_date ?? state.profile?.last_all_clear_bonus_date,
               created_at: state.profile?.created_at || new Date().toISOString(),
             };
           }
@@ -525,27 +544,6 @@ export const useAppStore = create<AppState>()(
         diaries: state.diaries,
         wishes: state.wishes,
       }),
-      onRehydrateStorage: () => (state) => {
-        if (!state || !state.wishes) return;
-        // 多色鉛筆の星補填マイグレーション (消えた星19個を補填して40にする)
-        let modified = false;
-        const updatedWishes = state.wishes.map((w) => {
-          if (w.title.includes('多色鉛筆') && w.allocated_stars < 40) {
-            modified = true;
-            const newAllocated = 40;
-            const isFull = newAllocated >= w.required_stars;
-            return {
-              ...w,
-              allocated_stars: newAllocated,
-              status: isFull ? ('ready_to_grant' as const) : w.status,
-            };
-          }
-          return w;
-        });
-        if (modified) {
-          state.wishes = updatedWishes;
-        }
-      },
     }
   )
 );

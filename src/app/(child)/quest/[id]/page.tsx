@@ -13,7 +13,7 @@ export default function QuestDetailPage() {
   const router = useRouter();
   const params = useParams();
   const { updateQuestStatus } = useQuestSync();
-  const { quests, updateQuestStatus: updateLocalQuestStatus, updateQuest, deleteQuest } = useAppStore();
+  const { quests, updateQuestStatus: updateLocalQuestStatus, updateQuest, deleteQuest, awardAllClearBonus } = useAppStore();
   const [isPlaying, setIsPlaying] = useState(false);
 
   // マウントチェック (Next.js Hydrationエラー対策)
@@ -43,15 +43,13 @@ export default function QuestDetailPage() {
     }
 
     updateQuest(quest.id, { time: newTime });
-    alert('予定を30分遅らせました！⏰');
     router.push('/route');
   };
 
   const handleSkip = () => {
     if (!quest) return;
-    if (confirm('今日はこの予定をお休み（スキップ）しますか？')) {
+    if (confirm('今日はこのミッションをお休み（スキップ）しますか？')) {
       updateQuest(quest.id, { status: 'skipped' });
-      alert('今日はお休みにしました！ゆっくり過ごしてください 🍵');
       router.push('/route');
     }
   };
@@ -75,7 +73,6 @@ export default function QuestDetailPage() {
     }
 
     deleteQuest(quest.id, deleteEntire);
-    alert('予定を削除しました 🗑️');
     router.push('/route');
   };
 
@@ -144,7 +141,19 @@ export default function QuestDetailPage() {
   const handleFinish = async (completedIds: string[]) => {
     try {
       const todayStr = getTodayLocalDateStr();
-      
+      const isTodayQuest = quest?.date === todayStr;
+      const remainingTodoToday = quests.filter(
+        (q) =>
+          q.date === todayStr &&
+          !q.isRecurring &&
+          q.id !== questId &&
+          q.status === 'todo'
+      ).length;
+
+      if (isTodayQuest && remainingTodoToday === 0) {
+        awardAllClearBonus(todayStr);
+      }
+
       // Zustandローカル状態の更新（即時地図に反映）
       updateLocalQuestStatus(questId, 'pending');
 
@@ -191,7 +200,7 @@ export default function QuestDetailPage() {
 
   // 3. 詳細待機画面
   return (
-    <div className="flex-1 flex flex-col h-screen justify-between bg-background-light p-6 select-none">
+    <div className="flex-1 flex flex-col min-h-screen justify-between bg-background-light p-4 sm:p-6 pb-8 space-y-5 select-none overflow-y-auto">
       
       {/* 上部ヘッダーと基本情報 */}
       <div>
@@ -309,16 +318,24 @@ export default function QuestDetailPage() {
       </div>
 
       {/* 下部：アクションボタン群 */}
-      <div className="space-y-3 w-full">
-        {/* メイン開始ボタン */}
+      <div className="space-y-2.5 w-full pt-2">
+        {/* メイン開始ボタン（タイマー＆チェック画面へ） */}
         {quest.status === 'todo' && (
-          <button
-            onClick={() => setIsPlaying(true)}
-            className="w-full bg-quest-mission text-white font-bold py-4 rounded-full text-lg shadow-md active:scale-95 transition-transform hover:bg-blue-600 flex justify-center items-center gap-2"
-          >
-            <CheckCircle2 className="w-6 h-6" />
-            できた！を親に報告する 🎉
-          </button>
+          <>
+            <button
+              onClick={() => setIsPlaying(true)}
+              className="w-full bg-gradient-to-r from-blue-500 to-indigo-600 text-white font-black py-4 rounded-full text-base shadow-md active:scale-95 transition-transform hover:from-blue-600 hover:to-indigo-700 flex justify-center items-center gap-2"
+            >
+              <CheckCircle2 className="w-5 h-5" />
+              ミッションを始める！（タイマー付き） 🚀
+            </button>
+            <button
+              onClick={() => handleFinish([])}
+              className="w-full bg-yellow-400 hover:bg-yellow-500 text-white font-black py-3 rounded-full text-sm shadow-xs active:scale-95 transition-all flex justify-center items-center gap-1.5"
+            >
+              <span>✓ もう終わった！すぐ報告する 🎉</span>
+            </button>
+          </>
         )}
 
         {/* 逃げ道ボタン（後回し・お休み） */}

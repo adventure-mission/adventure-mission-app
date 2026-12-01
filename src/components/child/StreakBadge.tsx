@@ -64,9 +64,12 @@ export default function StreakBadge({ streakInfo, compact = false }: StreakBadge
 
       {/* ストリーク詳細モーダル */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150 overflow-y-auto"
+          onClick={() => setIsOpen(false)}
+        >
           <div
-            className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-orange-100 relative overflow-hidden"
+            className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-orange-100 relative overflow-hidden my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* 装飾の背景グラデーション */}

@@ -5,42 +5,56 @@ import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { useQuestSync } from '@/hooks/useQuestSync';
 import QuestList from '@/components/child/QuestList';
-import { type MapPin } from '@/types';
-import { Moon, Star, Plus, Wifi, WifiOff, Settings, TrendingUp, BookOpen, Shield, Flame, Sparkles, Gift } from 'lucide-react';
+import ChildBottomNav from '@/components/child/ChildBottomNav';
+import { type MapPin, type RegisteredQuest } from '@/types';
+import {
+  Star,
+  WifiOff,
+  TrendingUp,
+  Shield,
+  Flame,
+  Sparkles,
+  Gift,
+  ChevronRight,
+} from 'lucide-react';
 import confetti from 'canvas-confetti';
-import CampView from '../camp/page'; // おやすみピン画面
+import CampView from '../camp/page';
 import { calculateStreak } from '@/lib/streak';
 import StreakBadge from '@/components/child/StreakBadge';
 import AllClearModal from '@/components/child/AllClearModal';
 import StampReceivedModal from '@/components/child/StampReceivedModal';
-import { type RegisteredQuest } from '@/types';
 import { formatLocalDate, getTodayLocalDateStr } from '@/lib/dateUtils';
 
 export default function RoutePage() {
   const router = useRouter();
   const { isOffline, updateQuestStatus: syncUpdateQuestStatus } = useQuestSync();
-  const { profile, isSleepMode, setIsSleepMode, quests, generateRecurringInstances, updateQuestStatus: updateLocalQuestStatus, markStampViewed, awardAllClearBonus } = useAppStore();
+  const {
+    profile,
+    isSleepMode,
+    setIsSleepMode,
+    quests,
+    wishes,
+    generateRecurringInstances,
+    updateQuestStatus: updateLocalQuestStatus,
+    markStampViewed,
+    awardAllClearBonus,
+  } = useAppStore();
+
   const [activeTab, setActiveTab] = useState<'today' | 'tomorrow'>('today');
   const [questsList, setQuestsList] = useState<MapPin[]>([]);
-  const [isFabOpen, setIsFabOpen] = useState(false);
   const [streakToast, setStreakToast] = useState<{ show: boolean; streak: number } | null>(null);
   const [showAllClearModal, setShowAllClearModal] = useState(false);
   const [activeStampQuest, setActiveStampQuest] = useState<RegisteredQuest | null>(null);
 
-  // 連続達成ストリークの計算
   const streakInfo = calculateStreak(quests);
-
-  // 承認待ち（確認中）の件数
   const pendingCount = quests.filter((q) => q.status === 'pending').length;
 
-  // マウントチェック (Next.js Hydrationエラー対策)
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
     generateRecurringInstances();
   }, [generateRecurringInstances]);
 
-  // 選択中のタブに応じた日付（年月日＋曜日）の取得
   const getFormattedDate = (tab: 'today' | 'tomorrow') => {
     const d = new Date();
     if (tab === 'tomorrow') {
@@ -54,7 +68,6 @@ export default function RoutePage() {
     return `${year}年${month}月${date}日 (${day})`;
   };
 
-  // 選択中の日付の予定をZustandから取得してマッピング
   useEffect(() => {
     if (!mounted) return;
 
@@ -68,8 +81,7 @@ export default function RoutePage() {
 
     const targetDate = getTargetDateStr(activeTab);
 
-    // Zustandのquestsからこの日付に一致する予定を抽出
-    const filtered = quests
+    const filtered: MapPin[] = quests
       .filter((q) => q.date === targetDate && !q.isRecurring)
       .map((q) => ({
         questId: q.id,
@@ -81,15 +93,17 @@ export default function RoutePage() {
         bonusStars: q.bonusStars,
         time: q.time,
         stamp: q.stamp,
+        goal: q.goal,
+        location: q.location,
+        reward: q.reward,
       }));
 
-    // 時間が設定されている予定を優先し、早い時間順にソート（設定なし・「いつでも」は後ろへ）
     const parseStartTime = (timeStr?: string): number | null => {
       if (!timeStr || timeStr === 'いつでも') return null;
       const match = timeStr.match(/(\d+)(?:時|:)?(\d+)?/);
       if (match) {
         const hours = parseInt(match[1], 10);
-        const minutes = match[2] ? parseInt(match[2], 10) : (timeStr.includes('30分') ? 30 : 0);
+        const minutes = match[2] ? parseInt(match[2], 10) : timeStr.includes('30分') ? 30 : 0;
         return hours * 60 + minutes;
       }
       return 9999;
@@ -98,10 +112,7 @@ export default function RoutePage() {
     filtered.sort((a, b) => {
       const timeA = parseStartTime(a.time);
       const timeB = parseStartTime(b.time);
-
-      if (timeA !== null && timeB !== null) {
-        return timeA - timeB;
-      }
+      if (timeA !== null && timeB !== null) return timeA - timeB;
       if (timeA !== null && timeB === null) return -1;
       if (timeA === null && timeB !== null) return 1;
       return 0;
@@ -110,26 +121,49 @@ export default function RoutePage() {
     setQuestsList(filtered);
   }, [activeTab, quests, mounted]);
 
-  // 今日獲得できる最大星数と、これまでに獲得した星数を計算
-  const getTodayStarsProgress = () => {
+  // 今日の実際の進捗（お休み以外で計算）
+  const todayStr = getTodayLocalDateStr();
+  const todayActiveQuests = quests.filter(
+    (q) => q.date === todayStr && !q.isRecurring && q.status !== 'skipped'
+  );
+  const todayCompletedOrPendingCount = todayActiveQuests.filter(
+    (q) => q.status === 'completed' || q.status === 'pending'
+  ).length;
+
+  const getTabStarsProgress = () => {
     let earned = 0;
     let total = 0;
-    questsList.forEach((q) => {
-      const baseStars = q.difficulty;
-      const bonus = q.isEventJudgmentDay ? (q.bonusStars ?? 5) : 0;
-      const questTotal = baseStars + bonus;
-      total += questTotal;
-
-      if (q.status === 'completed') {
-        earned += questTotal;
-      }
-    });
+    questsList
+      .filter((q) => q.status !== 'skipped')
+      .forEach((q) => {
+        const baseStars = q.difficulty;
+        const bonus = q.isEventJudgmentDay ? (q.bonusStars ?? 5) : 0;
+        const questTotal = baseStars + bonus;
+        total += questTotal;
+        if (q.status === 'completed') {
+          earned += questTotal;
+        }
+      });
     return { earned, total };
   };
+  const { earned: tabEarnedStars, total: tabTotalStars } = getTabStarsProgress();
 
-  const { earned: todayEarned, total: todayTotal } = getTodayStarsProgress();
+  // 今日の獲得済み星数（AllClearModal用）
+  const todayEarnedStars = todayActiveQuests
+    .filter((q) => q.status === 'completed')
+    .reduce((sum, q) => sum + q.difficulty + (q.isEventJudgmentDay ? (q.bonusStars ?? 5) : 0), 0);
 
-  // 親の手動おやすみモード設定の監視のみ（時間制限による自動制限は撤廃）
+  // ご褒美ゲージ用：100%達成済み、または達成に最も近い貯金中アイテムを取得
+  const readyWish = wishes.find(
+    (w) => w.status === 'saving' && w.allocated_stars >= w.required_stars
+  );
+  const nearestWish = wishes
+    .filter((w) => w.status === 'saving' && w.allocated_stars < w.required_stars)
+    .sort(
+      (a, b) =>
+        b.allocated_stars / b.required_stars - a.allocated_stars / a.required_stars
+    )[0];
+
   useEffect(() => {
     if (profile && profile.is_sleep_mode) {
       setIsSleepMode(true);
@@ -138,7 +172,6 @@ export default function RoutePage() {
     }
   }, [profile?.is_sleep_mode, setIsSleepMode]);
 
-  // 親からの未確認承認スタンプ通知の検知（未読のスタンプがある場合にモーダルを自動ポップアップ）
   useEffect(() => {
     if (!mounted) return;
     const unviewedQuest = quests.find(
@@ -150,63 +183,61 @@ export default function RoutePage() {
   }, [quests, mounted, activeStampQuest]);
 
   const handlePinSelect = (questId: string) => {
-    // クエスト詳細画面へ遷移
     router.push(`/quest/${questId}`);
   };
 
-  // 一覧から「できた！」ワンタップで即時報告
   const handleComplete = async (questId: string) => {
     try {
-      const todayStr = getTodayLocalDateStr();
-      
-      // 心地よいバイブレーション（対応端末のみ）
+      const currentTodayStr = getTodayLocalDateStr();
+      const targetQuest = quests.find((q) => q.id === questId);
+      const isTodayQuest = targetQuest?.date === currentTodayStr;
+
       if (typeof window !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([30, 40, 50]);
       }
 
-      // 今日残っている未完了（todo）予定の数を確認（今回の完了対象を除く）
       const remainingTodoToday = quests.filter(
-        (q) => q.date === todayStr && !q.isRecurring && q.id !== questId && q.status === 'todo'
+        (q) =>
+          q.date === currentTodayStr &&
+          !q.isRecurring &&
+          q.id !== questId &&
+          q.status === 'todo'
       ).length;
 
-      const isFinishingToday = remainingTodoToday === 0;
+      const isFinishingToday = isTodayQuest && remainingTodoToday === 0;
 
-      // 演出: 今日最後の予定なら豪華な紙吹雪＆ストリークトースト ＆ 全クリモーダル表示 ＆ 全クリボーナス付与
       if (isFinishingToday) {
-        awardAllClearBonus(todayStr);
-        const nextStreak = streakInfo.isTodayCompleted ? streakInfo.currentStreak : streakInfo.currentStreak + 1;
+        awardAllClearBonus(currentTodayStr);
+        const nextStreak = streakInfo.isTodayCompleted
+          ? streakInfo.currentStreak
+          : streakInfo.currentStreak + 1;
         confetti({
           particleCount: 140,
           spread: 90,
           origin: { y: 0.5 },
-          colors: ['#FF6B6B', '#FFA500', '#FFD700', '#48CFAD', '#5D9CEC']
+          colors: ['#FF6B6B', '#FFA500', '#FFD700', '#48CFAD', '#5D9CEC'],
         });
         setStreakToast({ show: true, streak: nextStreak });
         setTimeout(() => setStreakToast(null), 4000);
-
-        // 余韻を残して全クリ達成モーダルを大きくポップアップ表示
         setTimeout(() => {
           setShowAllClearModal(true);
         }, 500);
       } else {
-        // 通常の紙吹雪演出
         confetti({
           particleCount: 80,
           spread: 70,
           origin: { y: 0.6 },
-          colors: ['#FFCE54', '#48CFAD', '#5D9CEC']
+          colors: ['#FFCE54', '#48CFAD', '#5D9CEC'],
         });
       }
 
-      // ローカル＆クラウド更新（即座に確認中へ）
       updateLocalQuestStatus(questId, 'pending');
-      await syncUpdateQuestStatus(questId, 'pending', todayStr);
+      await syncUpdateQuestStatus(questId, 'pending', currentTodayStr);
     } catch (err) {
       console.error('完了報告エラー:', err);
     }
   };
 
-  // おやすみモード（キャンプ画面）の表示
   if (isSleepMode) {
     return <CampView />;
   }
@@ -215,96 +246,135 @@ export default function RoutePage() {
 
   return (
     <div className="flex-1 flex flex-col h-screen overflow-hidden bg-background-light relative">
-      {/* 上部ヘッダー */}
-      <header className="bg-white border-b border-gray-100 z-20 shadow-sm">
-        {/* 1行目: プロフィール＋ボタン群 */}
-        <div className="px-3 pt-2.5 pb-1 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* プロフィールアイコン */}
-            <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center font-bold text-blue-500 text-sm flex-shrink-0">
+      {/* 上部ヘッダー（情報過多を減らし見やすく整理） */}
+      <header className="bg-white border-b border-gray-100 z-20 shadow-xs">
+        {/* 1行目: プロフィール + ストリーク + 保護者/グラフ */}
+        <div className="px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-500 flex items-center justify-center font-black text-white text-sm shadow-xs flex-shrink-0">
               {profile?.display_name?.[0] || '礼'}
             </div>
             <div className="min-w-0">
-              <h1 className="text-xs font-bold text-text-main leading-tight truncate">
-                {profile?.display_name || '礼'} の予定表
-              </h1>
-              <p className="text-[10px] font-bold text-text-muted">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-xs font-black text-text-main leading-tight truncate">
+                  {profile?.display_name || '礼'}の冒険マップ
+                </h1>
+                {isOffline && (
+                  <span className="flex items-center text-[9px] text-orange-600 font-bold bg-orange-50 px-1.5 py-0.2 rounded-full border border-orange-200">
+                    <WifiOff className="w-2.5 h-2.5 mr-0.5" />
+                    オフライン
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] font-bold text-text-muted mt-0.5">
                 {getFormattedDate(activeTab)}
               </p>
             </div>
           </div>
 
-          {/* アイコンボタン群 */}
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            {/* 連続達成ストリークバッジ */}
             <StreakBadge streakInfo={streakInfo} compact />
 
-            {/* 親ダッシュボードボタン */}
+            {/* 成長グラフ */}
+            <button
+              onClick={() => router.push('/analytics')}
+              className="w-8 h-8 flex items-center justify-center rounded-full bg-purple-50 hover:bg-purple-100 active:scale-95 transition-all border border-purple-200"
+              title="成長グラフ"
+            >
+              <TrendingUp className="w-4 h-4 text-purple-600" />
+            </button>
+
+            {/* 親ダッシュボード */}
             <button
               onClick={() => router.push('/dashboard')}
-              className="relative w-7 h-7 flex items-center justify-center rounded-full bg-blue-50 active:scale-95 transition-all border border-blue-200"
+              className="relative w-8 h-8 flex items-center justify-center rounded-full bg-blue-50 hover:bg-blue-100 active:scale-95 transition-all border border-blue-200"
               title="親ダッシュボード"
             >
-              <Shield className="w-3.5 h-3.5 text-quest-mission" />
+              <Shield className="w-4 h-4 text-quest-mission" />
               {pendingCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[8px] font-black w-3.5 h-3.5 rounded-full flex items-center justify-center animate-bounce">
+                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[8px] font-black min-w-[15px] h-[15px] px-0.5 rounded-full flex items-center justify-center animate-bounce shadow-xs">
                   {pendingCount}
                 </span>
               )}
             </button>
-
-            {/* 成長グラフボタン */}
-            <button
-              onClick={() => router.push('/analytics')}
-              className="w-7 h-7 flex items-center justify-center rounded-full bg-purple-50 active:scale-95 transition-all border border-purple-200"
-              title="成長グラフ"
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-purple-600" />
-            </button>
-
-            {/* ほしいものリストボタン */}
-            <button
-              onClick={() => router.push('/wishes')}
-              className="w-7 h-7 flex items-center justify-center rounded-full bg-red-50 active:scale-95 transition-all border border-red-200"
-              title="ほしいものリスト"
-            >
-              <Gift className="w-3.5 h-3.5 text-red-500" />
-            </button>
           </div>
         </div>
 
-        {/* 2行目: 星情報バー */}
-        <div className="px-3 pb-2 flex items-center gap-2">
-          {/* オフライン表示 */}
-          {isOffline ? (
-            <span className="flex items-center text-[9px] text-orange-500 font-bold bg-orange-50 px-1.5 py-0.5 rounded-full border border-orange-200">
-              <WifiOff className="w-2.5 h-2.5 mr-0.5" />
-              オフライン
+        {/* 2行目: 今日の進捗バー＆保有星数 */}
+        <div className="px-3.5 pb-2 flex items-center gap-2">
+          <div className="flex items-center gap-1 bg-yellow-50 border border-yellow-200 px-2.5 py-0.5 rounded-full">
+            <span className="text-[10px] font-bold text-yellow-800">
+              {activeTab === 'today' ? '今日:' : '明日:'}
             </span>
-          ) : (
-            <span className="flex items-center text-[9px] text-green-500 font-bold bg-green-50 px-1.5 py-0.5 rounded-full border border-green-200">
-              <Wifi className="w-2.5 h-2.5 mr-0.5" />
-              オンライン
-            </span>
-          )}
-          <div className="flex-1" />
-          {/* 今日の星 */}
-          <div className="flex items-center gap-0.5 bg-yellow-50 border border-yellow-200 px-2 py-0.5 rounded-full">
-            <span className="text-[9px] font-bold text-yellow-700">今日:</span>
             <Star className="w-3 h-3 text-yellow-500 fill-yellow-400" />
-            <span className="font-extrabold text-yellow-700 text-[10px]">
-              {todayEarned} / {todayTotal}
+            <span className="font-black text-yellow-800 text-[11px]">
+              {tabEarnedStars} / {tabTotalStars}
             </span>
           </div>
-          {/* 合計の星 */}
-          <div className="flex items-center gap-0.5 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-            <span className="text-[9px] font-bold text-blue-700">合計:</span>
-            <Star className="w-3 h-3 text-blue-500 fill-blue-300" />
-            <span className="font-extrabold text-blue-700 text-[10px]">
+
+          <div className="flex-1" />
+
+          <button
+            type="button"
+            onClick={() => router.push('/wishes')}
+            className="flex items-center gap-1 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-0.5 rounded-full active:scale-95 transition-all"
+          >
+            <span className="text-[10px] font-bold text-blue-700">もち星:</span>
+            <Star className="w-3 h-3 text-blue-500 fill-blue-400" />
+            <span className="font-black text-blue-800 text-[11px]">
               {profile?.total_stars ?? 12}
             </span>
-          </div>
+          </button>
         </div>
+
+        {/* ご褒美ゲージ（目標の可視化でモチベーション直結） */}
+        {(readyWish || nearestWish) && (
+          <div className="px-3.5 pb-2">
+            {readyWish ? (
+              <button
+                type="button"
+                onClick={() => router.push('/wishes')}
+                className="w-full flex items-center justify-between gap-2 bg-gradient-to-r from-rose-500 to-pink-500 text-white px-3 py-1.5 rounded-xl shadow-xs active:scale-[0.99] transition-all"
+              >
+                <span className="text-[11px] font-black flex items-center gap-1.5 truncate">
+                  <Gift className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">「{readyWish.title}」交換できるよ！🎁</span>
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0" />
+              </button>
+            ) : nearestWish ? (
+              <button
+                type="button"
+                onClick={() => router.push('/wishes')}
+                className="w-full bg-amber-50/90 hover:bg-amber-100/80 border border-amber-200/80 px-3 py-1.5 rounded-xl flex items-center gap-2.5 transition-all active:scale-[0.99]"
+              >
+                <span className="text-xs shrink-0">🎯</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between text-[10px] font-black text-amber-900 mb-0.5 gap-2">
+                    <span className="truncate">「{nearestWish.title}」まで</span>
+                    <span className="shrink-0 text-amber-700">
+                      あと★{Math.max(0, nearestWish.required_stars - nearestWish.allocated_stars)}個
+                    </span>
+                  </div>
+                  <div className="w-full bg-white h-1.5 rounded-full overflow-hidden border border-amber-200/70">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 to-yellow-400 rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (nearestWish.allocated_stars / nearestWish.required_stars) * 100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <ChevronRight className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              </button>
+            ) : null}
+          </div>
+        )}
       </header>
 
       {/* ストリーク更新のトースト祝賀バナー */}
@@ -321,30 +391,30 @@ export default function RoutePage() {
               🔥 {streakToast.streak}日連続達成！すごい！
             </div>
             <p className="text-[11px] text-orange-100 font-medium">
-              今日の予定をすべてやり切ったね！明日も続けよう！
+              今日のミッションをやり切ったね！明日も続けよう！
             </p>
           </div>
         </div>
       )}
 
       {/* サブヘッダー（今日・明日のタブ切り替え） */}
-      <div className="bg-white px-6 py-2 flex border-b border-gray-100 z-10">
+      <div className="bg-white px-4 py-2 flex border-b border-gray-100 z-10">
         <div className="flex bg-gray-100 rounded-full p-1 w-full">
           <button
             onClick={() => setActiveTab('today')}
-            className={`flex-1 text-center font-bold text-sm py-2 rounded-full transition-all ${
+            className={`flex-1 text-center font-black text-xs py-1.5 rounded-full transition-all ${
               activeTab === 'today'
-                ? 'bg-white text-text-main shadow-sm'
+                ? 'bg-white text-quest-mission shadow-xs'
                 : 'text-text-muted hover:text-text-main'
             }`}
           >
-            今日の予定
+            今日のミッション
           </button>
           <button
             onClick={() => setActiveTab('tomorrow')}
-            className={`flex-1 text-center font-bold text-sm py-2 rounded-full transition-all ${
+            className={`flex-1 text-center font-black text-xs py-1.5 rounded-full transition-all ${
               activeTab === 'tomorrow'
-                ? 'bg-white text-text-main shadow-sm'
+                ? 'bg-white text-quest-mission shadow-xs'
                 : 'text-text-muted hover:text-text-main'
             }`}
           >
@@ -353,14 +423,15 @@ export default function RoutePage() {
         </div>
       </div>
 
-      {/* 予定のポップなリスト表示 */}
+      {/* ミッションリスト */}
       <QuestList
         pins={questsList}
+        isToday={activeTab === 'today'}
         onPinSelect={handlePinSelect}
         onComplete={handleComplete}
         onShowAllClear={() => {
-          const todayStr = getTodayLocalDateStr();
-          awardAllClearBonus(todayStr);
+          const currentTodayStr = getTodayLocalDateStr();
+          awardAllClearBonus(currentTodayStr);
           setShowAllClearModal(true);
         }}
         onStampClick={(questId) => {
@@ -371,127 +442,20 @@ export default function RoutePage() {
         }}
       />
 
-      {/* FABメニューの背景（メニューが開いているときだけ画面全体を覆う半透明カバー） */}
-      {isFabOpen && (
-        <div 
-          className="absolute inset-0 bg-black/40 z-30 transition-opacity"
-          onClick={() => setIsFabOpen(false)}
-        />
-      )}
-
-      {/* FABメニュー項目 */}
-      {isFabOpen && (
-        <div className="absolute bottom-24 right-6 flex flex-col items-end gap-3 z-40">
-          {/* 0. 親ダッシュボード */}
-          <div className="flex items-center gap-3">
-            <span className="bg-white border border-gray-100 text-text-main font-bold text-xs px-3 py-1.5 rounded-full shadow-md flex items-center gap-1.5">
-              <span>親ダッシュボード 🛡️</span>
-              {pendingCount > 0 && (
-                <span className="bg-red-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black animate-pulse">
-                  {pendingCount}件待ち
-                </span>
-              )}
-            </span>
-            <button
-              onClick={() => {
-                setIsFabOpen(false);
-                router.push('/dashboard');
-              }}
-              className="w-12 h-12 bg-quest-mission text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 hover:bg-blue-600 relative"
-            >
-              <Shield className="w-5 h-5" />
-              {pendingCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center animate-bounce shadow">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {/* 0.5. ほしいものリスト */}
-          <div className="flex items-center gap-3">
-            <span className="bg-white border border-gray-100 text-text-main font-bold text-xs px-3 py-1.5 rounded-full shadow-md">
-              ほしいものリスト 🎁
-            </span>
-            <button
-              onClick={() => {
-                setIsFabOpen(false);
-                router.push('/wishes');
-              }}
-              className="w-12 h-12 bg-red-500 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 hover:bg-red-600"
-            >
-              <Gift className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* 1. できたこと日記 */}
-          <div className="flex items-center gap-3">
-            <span className="bg-white border border-gray-100 text-text-main font-bold text-xs px-3 py-1.5 rounded-full shadow-md">
-              できたこと日記 📝
-            </span>
-            <button
-              onClick={() => {
-                setIsFabOpen(false);
-                router.push('/diary');
-              }}
-              className="w-12 h-12 bg-yellow-400 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 hover:bg-yellow-500"
-            >
-              <BookOpen className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* 2. 成長グラフ */}
-          <div className="flex items-center gap-3">
-            <span className="bg-white border border-gray-100 text-text-main font-bold text-xs px-3 py-1.5 rounded-full shadow-md">
-              成長グラフ 📈
-            </span>
-            <button
-              onClick={() => {
-                setIsFabOpen(false);
-                router.push('/analytics');
-              }}
-              className="w-12 h-12 bg-purple-500 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 hover:bg-purple-600"
-            >
-              <TrendingUp className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* 3. 予定を追加する */}
-          <div className="flex items-center gap-3">
-            <span className="bg-white border border-gray-100 text-text-main font-bold text-xs px-3 py-1.5 rounded-full shadow-md">
-              予定を追加する ➕
-            </span>
-            <button
-              onClick={() => {
-                setIsFabOpen(false);
-                router.push('/quest/new');
-              }}
-              className="w-12 h-12 bg-quest-mission text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 hover:bg-blue-500"
-            >
-              <Plus className="w-6 h-6 stroke-[3px]" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* メインのFAB（右下：メニューを開く/閉じる） */}
-      <button
-        onClick={() => setIsFabOpen(!isFabOpen)}
-        className={`absolute bottom-6 right-6 w-16 h-16 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-all z-40 ${
-          isFabOpen ? 'bg-gray-500 rotate-45' : 'bg-quest-mission hover:bg-blue-500'
-        }`}
-        title="メニューを開く"
-      >
-        <Plus className="w-8 h-8 stroke-[3px]" />
-      </button>
+      {/* 子ども画面共通ボトムバー */}
+      <ChildBottomNav />
 
       {/* 全クリ達成祝賀モーダル */}
       <AllClearModal
         isOpen={showAllClearModal}
         onClose={() => setShowAllClearModal(false)}
-        completedCount={todayTotal}
-        earnedStars={todayEarned}
-        streakCount={streakInfo.isTodayCompleted ? streakInfo.currentStreak : streakInfo.currentStreak + 1}
+        completedCount={todayCompletedOrPendingCount}
+        earnedStars={todayEarnedStars}
+        streakCount={
+          streakInfo.isTodayCompleted
+            ? streakInfo.currentStreak
+            : streakInfo.currentStreak + 1
+        }
         userName={profile?.display_name || '礼'}
       />
 

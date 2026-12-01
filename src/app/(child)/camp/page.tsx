@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { useAppStore } from '@/store/useAppStore';
-import { Moon, Star, Flame } from 'lucide-react';
+import { Moon, Star, Flame, Shield } from 'lucide-react';
 
 export default function CampView() {
   const { profile } = useAppStore();
@@ -26,11 +27,20 @@ export default function CampView() {
           <Moon className="w-6 h-6 text-yellow-300" />
           <span className="font-bold text-sm text-blue-200">キャンプ地</span>
         </div>
-        <div className="flex items-center gap-1.5 bg-white/10 px-3 py-1.5 rounded-full border border-white/10">
-          <Star className="w-4 h-4 text-yellow-300 fill-yellow-300" />
-          <span className="font-bold text-sm text-yellow-200">
-            {profile?.total_stars ?? 12} 個の星
-          </span>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-white/10 px-3 py-1.5 rounded-full border border-white/10">
+            <Star className="w-4 h-4 text-yellow-300 fill-yellow-300" />
+            <span className="font-bold text-sm text-yellow-200">
+              {profile?.total_stars ?? 12} 個の星
+            </span>
+          </div>
+          <Link
+            href="/dashboard"
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-blue-200 transition-colors"
+            title="親ダッシュボード"
+          >
+            <Shield className="w-4 h-4" />
+          </Link>
         </div>
       </div>
 

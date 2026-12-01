@@ -44,9 +44,9 @@ export default function StampReceivedModal({
   const label = parts.slice(1).join(' ') || stampText;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200 overflow-y-auto">
       <div
-        className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-200 relative overflow-hidden text-center animate-in zoom-in-95 duration-200"
+        className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-200 relative overflow-hidden text-center animate-in zoom-in-95 duration-200 my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 背景のやわらかなグラデーション */}

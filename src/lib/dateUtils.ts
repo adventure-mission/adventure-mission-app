@@ -34,3 +34,17 @@ export function getPastLocalDates(daysCount: number): string[] {
   }
   return arr;
 }
+
+/**
+ * 'YYYY-MM-DD' 文字列をローカルタイムゾーンの Date オブジェクトとして安全にパースする
+ * ※ new Date('2026-12-02') は UTC 0時として解釈されるため使用しない
+ */
+export function parseLocalDateStr(dateStr: string): Date {
+  const parts = dateStr.split('-');
+  if (parts.length < 3) return new Date();
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  const d = parseInt(parts[2], 10);
+  if (isNaN(y) || isNaN(m) || isNaN(d)) return new Date();
+  return new Date(y, m - 1, d);
+}

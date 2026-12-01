@@ -67,9 +67,9 @@ export default function AllClearModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
       <div
-        className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-yellow-200 relative overflow-hidden text-center animate-in zoom-in-95 duration-200"
+        className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-yellow-200 relative overflow-hidden text-center animate-in zoom-in-95 duration-200 my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 背景のキラキラグラデーション */}
@@ -198,7 +198,7 @@ export default function AllClearModal({
             className="w-full py-2.5 bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold text-xs rounded-xl border border-gray-200 transition-colors flex items-center justify-center gap-1.5"
           >
             <BookOpen className="w-3.5 h-3.5 text-gray-500" />
-            <span>できたこと日記を書く 📝</span>
+            <span>日記を書く 📝</span>
           </button>
         </div>
       </div>

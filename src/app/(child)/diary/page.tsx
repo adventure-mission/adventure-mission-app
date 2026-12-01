@@ -3,9 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
-import { ArrowLeft, Save, Heart, Sparkles, MapPin, Users, HelpCircle, Smile, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Save, Heart, Sparkles, MapPin, Users, Calendar, Smile } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import DiaryCalendar from '@/components/common/DiaryCalendar';
+import ChildBottomNav from '@/components/child/ChildBottomNav';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 
 const LOCATION_OPTIONS = [
@@ -33,6 +34,11 @@ const FEELING_OPTIONS = [
 export default function DiaryPage() {
   const router = useRouter();
   const { addDiary, diaries } = useAppStore();
+
+  // 0. 日付（「今日」「昨日」または任意の日付）
+  const [diaryDate, setDiaryDate] = useState<string>(() => getTodayLocalDateStr());
+  const [formError, setFormError] = useState<string | null>(null);
+  const [savedToast, setSavedToast] = useState<string | null>(null);
 
   // 1. どこで？
   const [locationChoice, setLocationChoice] = useState<string>('学校');
@@ -76,28 +82,29 @@ export default function DiaryPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     if (!eventText.trim()) {
-      alert('「何があった？」を入力してください！\n（例: テストで100点取れた！ / ドッジボールで勝った！）');
+      setFormError('「何があった？」を入力してね！（例: テストで100点取れた！）');
       return;
     }
 
     if (locationChoice === 'その他' && !customLocation.trim()) {
-      alert('「どこで？」の場所を入力してください！');
+      setFormError('「どこで？」の場所を入力してね！');
       return;
     }
 
     if (peopleChoice === 'その他' && !customPeople.trim()) {
-      alert('「だれと？」の相手を入力してください！');
+      setFormError('「だれと？」の相手を入力してね！');
       return;
     }
 
     if (feelingChoice === 'その他' && !customFeeling.trim()) {
-      alert('「どんな気持ち？」の気持ちを入力してください！');
+      setFormError('「どんな気持ち？」を入力してね！');
       return;
     }
 
-    const todayStr = getTodayLocalDateStr();
+    const targetDateStr = diaryDate || getTodayLocalDateStr();
     const emotion = getEmotionType();
 
     // 自然な文章としての日記本文
@@ -105,7 +112,7 @@ export default function DiaryPage() {
 
     // Zustandストアに日記を保存
     addDiary({
-      date: todayStr,
+      date: targetDateStr,
       content: sentenceContent,
       location: resolvedLocation,
       people: resolvedPeople,
@@ -127,14 +134,24 @@ export default function DiaryPage() {
       colors: ['#FFCE54', '#48CFAD', '#5D9CEC', '#FF6B6B'],
     });
 
-    alert('🎉 日記を保存しました！今日のできたことが記録されたよ✨');
-    router.push('/route');
+    setEventText('');
+    setSavedToast('🎉 日記を保存したよ！下のカレンダーでも見られるよ✨');
+    setTimeout(() => setSavedToast(null), 4000);
   };
 
   if (!mounted) return null;
 
+  const todayDateStr = getTodayLocalDateStr(0);
+  const yesterdayDateStr = getTodayLocalDateStr(-1);
+
   return (
-    <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-16 select-none">
+    <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-24 select-none">
+      {savedToast && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-sm bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black px-4 py-3 rounded-2xl shadow-lg text-center animate-in fade-in slide-in-from-top-2 duration-200">
+          {savedToast}
+        </div>
+      )}
+
       {/* ヘッダー */}
       <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-20 shadow-xs">
         <div className="flex items-center gap-3">
@@ -147,12 +164,50 @@ export default function DiaryPage() {
           </button>
           <div>
             <h1 className="font-black text-gray-800 text-lg">日記 📝</h1>
-            <p className="text-[11px] font-bold text-gray-400">今日あった良いことを振り返ろう！</p>
+            <p className="text-[11px] font-bold text-gray-400">あった良いことや気持ちを記録しよう！</p>
           </div>
         </div>
       </header>
 
-      <form onSubmit={handleSubmit} className="p-6 space-y-5 max-w-lg mx-auto w-full">
+      <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 max-w-lg mx-auto w-full">
+        {/* 0. いつの日記？ */}
+        <section className="bg-white rounded-3xl p-4 border border-gray-100 shadow-sm space-y-2.5">
+          <label className="text-xs font-black text-gray-800 flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-quest-mission" />
+            <span>いつの日記？</span>
+          </label>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setDiaryDate(todayDateStr)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-black border transition-all ${
+                diaryDate === todayDateStr
+                  ? 'bg-quest-mission text-white border-transparent shadow-xs'
+                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              今日
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiaryDate(yesterdayDateStr)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-black border transition-all ${
+                diaryDate === yesterdayDateStr
+                  ? 'bg-quest-mission text-white border-transparent shadow-xs'
+                  : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+              }`}
+            >
+              昨日
+            </button>
+            <input
+              type="date"
+              value={diaryDate}
+              max={todayDateStr}
+              onChange={(e) => setDiaryDate(e.target.value)}
+              className="flex-1 min-w-[140px] max-w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 bg-gray-50 box-border"
+            />
+          </div>
+        </section>
         
         {/* 1. どこで？ */}
         <section className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm space-y-2.5">
@@ -318,6 +373,13 @@ export default function DiaryPage() {
           </p>
         </div>
 
+        {/* バリデーションエラー表示 */}
+        {formError && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-4 py-3 rounded-2xl">
+            ⚠️ {formError}
+          </div>
+        )}
+
         {/* 保存ボタン */}
         <button
           type="submit"
@@ -336,6 +398,7 @@ export default function DiaryPage() {
           <DiaryCalendar diaries={diaries} isParentView={false} />
         </div>
       </form>
+      <ChildBottomNav />
     </div>
   );
 }

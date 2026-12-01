@@ -105,6 +105,9 @@ export interface MapPin {
   judgmentDate?: string;
   bonusStars?: number;
   stamp?: string;
+  goal?: string;
+  location?: string;
+  reward?: string;
 }
 
 // 実際にカレンダー・地図に登録された予定の情報
@@ -128,6 +131,7 @@ export interface RegisteredQuest {
   parentRecurringId?: string;  // 生成元の繰り返し予定ID
   stamp?: string;              // 親からの承認スタンプ (例: 💮 たいへんよくできました)
   stampViewed?: boolean;       // 子どもがスタンプ確認モーダルを見たかどうか
+  completedAt?: string;        // 完了報告時刻 (ISO文字列)
 }
 
 // 親があらかじめ設定しておく予定のテンプレート

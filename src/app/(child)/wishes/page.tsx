@@ -19,6 +19,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import ChildBottomNav from '@/components/child/ChildBottomNav';
 
 const CATEGORY_MAP: Record<WishCategory, { label: string; emoji: string; color: string }> = {
   toy: { label: 'おもちゃ・ゲーム', emoji: '🎮', color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -39,19 +40,8 @@ export default function WishesPage() {
     deleteWish,
   } = useAppStore();
 
-  // 多色鉛筆の星補填（消えてしまった星19個を補填し40個にする）
-  React.useEffect(() => {
-    const target = wishes.find((w) => w.title.includes('多色鉛筆') && w.allocated_stars < 40);
-    if (target) {
-      const isFull = 40 >= target.required_stars;
-      updateWish(target.id, {
-        allocated_stars: 40,
-        status: isFull ? 'ready_to_grant' : target.status,
-      });
-    }
-  }, [wishes, updateWish]);
-
   const childStars = profile?.total_stars ?? 12;
+  const [grantToast, setGrantToast] = useState<string | null>(null);
 
   // タブ状態: 'saving' (貯金中・申請中・交換待ち) | 'granted' (叶ったもの)
   const [activeTab, setActiveTab] = useState<'saving' | 'granted'>('saving');
@@ -136,7 +126,8 @@ export default function WishesPage() {
       origin: { y: 0.5 },
       colors: ['#FF6B6B', '#FFCE54', '#48CFAD', '#AC92EC'],
     });
-    alert('🎉 おうちの人に「プレゼント交換のお願い」を送りました！届くまで楽しみに待とう！');
+    setGrantToast('🎉 おうちの人に「プレゼント交換のお願い」を送ったよ！');
+    setTimeout(() => setGrantToast(null), 4000);
   };
 
   // フィルタリング
@@ -148,7 +139,12 @@ export default function WishesPage() {
   const totalAllocatedStars = activeWishes.reduce((sum, w) => sum + w.allocated_stars, 0);
 
   return (
-    <div className="flex-1 flex flex-col min-h-screen bg-background-light select-none pb-20">
+    <div className="flex-1 flex flex-col min-h-screen bg-background-light select-none pb-24">
+      {grantToast && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-sm bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-black px-4 py-3 rounded-2xl shadow-lg text-center animate-in fade-in slide-in-from-top-2 duration-200">
+          {grantToast}
+        </div>
+      )}
       {/* 上部ヘッダー */}
       <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-30 shadow-xs">
         <div className="flex items-center gap-3">
@@ -713,6 +709,7 @@ export default function WishesPage() {
           </div>
         </div>
       )}
+      <ChildBottomNav />
     </div>
   );
 }

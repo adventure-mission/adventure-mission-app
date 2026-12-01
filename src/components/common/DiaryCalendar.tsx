@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { DiaryEntry } from '@/types';
-import { formatLocalDate, getTodayLocalDateStr } from '@/lib/dateUtils';
+import { formatLocalDate, getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
 import {
   ChevronLeft,
   ChevronRight,
@@ -42,10 +42,11 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
   }, [diaries, todayStr]);
 
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, string>>({});
 
   // 表示中の年月
   const [currentMonth, setCurrentMonth] = useState<Date>(() => {
-    const init = new Date(initialDate);
+    const init = parseLocalDateStr(initialDate);
     return isNaN(init.getTime()) ? new Date() : init;
   });
 
@@ -152,7 +153,7 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
     const y = parts[0];
     const m = parseInt(parts[1], 10);
     const d = parseInt(parts[2], 10);
-    const dayOfWeek = ['日', '月', '火', '水', '木', '金', '土'][new Date(dateStr).getDay()];
+    const dayOfWeek = ['日', '月', '火', '水', '木', '金', '土'][parseLocalDateStr(dateStr).getDay()];
     return `${y}年${m}月${d}日 (${dayOfWeek})`;
   };
 
@@ -366,17 +367,26 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
 
                   {/* 親からのスタンプやフィードバック (親画面表示時) */}
                   {isParentView && (
-                    <div className="flex justify-end gap-2 pt-2 border-t border-amber-100/60 print:hidden">
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-amber-100/60 print:hidden">
+                      {feedbackMap[diary.id] && (
+                        <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full mr-auto">
+                          {feedbackMap[diary.id]}
+                        </span>
+                      )}
                       <button
                         type="button"
-                        onClick={() => alert('花丸を贈りました！💮')}
+                        onClick={() =>
+                          setFeedbackMap((prev) => ({ ...prev, [diary.id]: '💮 花丸を贈りました！' }))
+                        }
                         className="text-xs font-bold text-quest-mission bg-quest-mission-bg px-3.5 py-1.5 rounded-full hover:bg-blue-100 active:scale-95 transition-all shadow-xs"
                       >
                         花丸を贈る 💮
                       </button>
                       <button
                         type="button"
-                        onClick={() => alert('いいね！を送信しました！👍')}
+                        onClick={() =>
+                          setFeedbackMap((prev) => ({ ...prev, [diary.id]: '👍 いいね！を贈りました' }))
+                        }
                         className="text-xs font-bold text-quest-routine bg-quest-routine-bg px-3.5 py-1.5 rounded-full hover:bg-green-100 active:scale-95 transition-all shadow-xs"
                       >
                         いいね！ 👍
