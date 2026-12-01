@@ -51,10 +51,10 @@ export default function AnalyticsPage() {
     const month = parseInt(parts[1], 10);
     const day = parseInt(parts[2], 10);
 
-    // 月の変わり目かどうか（最初の日、または前の日と月が違う場合）
+    // グラフ途中の月の変わり目かどうか（前の日と月が違う場合）
     const prevDateStr = idx > 0 ? pastDays[idx - 1] : null;
     const prevMonth = prevDateStr ? parseInt(prevDateStr.split('-')[1], 10) : null;
-    const isMonthStart = prevMonth === null || prevMonth !== month;
+    const isMonthStart = prevMonth !== null && prevMonth !== month;
 
     const dayQuests = quests.filter((q) => q.date === dateStr && q.status === 'completed');
     const starCount = dayQuests.reduce((sum, q) => {
@@ -68,8 +68,9 @@ export default function AnalyticsPage() {
     // 1週間の場合は「曜日付き」、それ以外は「日のみ」
     let axisLabel = `${day}`;
     if (timeRange === '1week') {
+      const year = parseInt(parts[0], 10);
       const dayNames = ['日', '月', '火', '水', '木', '金', '土'];
-      const dayName = dayNames[new Date(dateStr).getDay()];
+      const dayName = dayNames[new Date(year, month - 1, day).getDay()];
       axisLabel = `${month}/${day}(${dayName})`;
     }
 
@@ -97,22 +98,47 @@ export default function AnalyticsPage() {
   const lastMonth = dailyData[dailyData.length - 1]?.month;
   const monthRangeText = firstMonth === lastMonth ? `${firstMonth}月` : `${firstMonth}月〜${lastMonth}月`;
 
-  // グラフの棒/点の幅を決定
-  const barWidth = timeRange === '1week' ? 'flex-1' : timeRange === '1month' ? 'w-6 flex-shrink-0' : 'w-3 flex-shrink-0';
-  const barGap = timeRange === '1week' ? 'gap-2' : timeRange === '1month' ? 'gap-1' : 'gap-0.5';
+  // グラフの棒/点の幅を決定（1週間・1か月は1画面内に全表示、3か月はコンパクト幅＋横スクロール）
+  const barWidth =
+    timeRange === '1week'
+      ? 'flex-1 min-w-0'
+      : timeRange === '1month'
+      ? 'flex-1 min-w-0'
+      : 'w-2.5 flex-shrink-0';
+  const barGap = timeRange === '1week' ? 'gap-2' : 'gap-[2px]';
 
-  // SVG折れ線グラフ
-  const stepX = timeRange === '1week' ? 44 : timeRange === '1month' ? 14 : 7;
-  const svgWidth = Math.max(300, 50 + (dailyData.length - 1) * stepX + 30);
+  // SVG折れ線グラフ（1週間・1か月は1画面内に収まる viewBox 幅、3か月は横スクロール）
+  const svgWidth =
+    timeRange === '1week'
+      ? 320
+      : timeRange === '1month'
+      ? 340
+      : 40 + (dailyData.length - 1) * 8 + 20;
+  const plotLeft = 34;
+  const plotRight = svgWidth - 12;
+  const stepX =
+    dailyData.length > 1 ? (plotRight - plotLeft) / (dailyData.length - 1) : 0;
   const svgPoints = dailyData.map((d, index) => {
-    const x = 40 + index * stepX;
+    const x = plotLeft + index * stepX;
     const y = 145 - d.emotionScore * 25;
     return { x, y, emoji: d.emotionEmoji, label: d.axisLabel, isMonthStart: d.isMonthStart, monthLabel: d.monthLabel };
   });
   const pathD = svgPoints.reduce((d, p, i) => (i === 0 ? `M ${p.x} ${p.y}` : `${d} L ${p.x} ${p.y}`), '');
 
-  // 点を表示するかどうか（3か月の場合は間引き）
-  const showDot = (idx: number) => timeRange !== '3months' || idx % 7 === 0 || idx === dailyData.length - 1;
+  // X軸ラベルと点の表示判定（長期間でも数字が重ならないようにする）
+  const showDayLabel = (idx: number, isMonthStart: boolean) => {
+    if (timeRange === '1week') return true;
+    const minGap = timeRange === '1month' ? 3 : 4;
+    if (isMonthStart || idx === dailyData.length - 1) return true;
+    // 月初や最終日に近すぎる場合は重なり防止のためスキップ
+    const nearBoundary = dailyData.some(
+      (d, j) => (d.isMonthStart || j === dailyData.length - 1) && Math.abs(j - idx) < minGap
+    );
+    if (nearBoundary) return false;
+    if (idx === 0) return true;
+    return timeRange === '1month' ? idx % 5 === 0 : idx % 7 === 0;
+  };
+  const showDot = (idx: number) => timeRange !== '3months' || idx % 3 === 0 || idx === dailyData.length - 1;
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-12 select-none print:bg-white print:pb-0">
@@ -196,48 +222,66 @@ export default function AnalyticsPage() {
 
         {/* 1. 棒グラフ（日付別・星の数） */}
         <section className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm space-y-3">
-          <div>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-sm font-bold text-text-muted flex items-center gap-1.5">
               <TrendingUp className="w-4 h-4 text-quest-mission" />
               集めた星の数（日別・{rangeLabel}）
             </h2>
-            <p className="text-[10px] text-gray-400 font-semibold mt-0.5">{monthRangeText} ／ 横スクロールで全期間確認</p>
+            <span className="text-xs font-extrabold text-quest-mission bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-full">
+              {monthRangeText}
+            </span>
           </div>
+          {timeRange === '3months' && (
+            <p className="text-[10px] text-gray-400 font-semibold -mt-1">👉 横スクロールで全90日を確認できます</p>
+          )}
 
           <div className="overflow-x-auto no-scrollbar pb-1">
-            <div className={`h-44 flex items-end ${barGap} pt-4 border-b border-gray-100 pb-1 ${timeRange === '1week' ? 'w-full' : 'min-w-max px-1'}`}>
-              {dailyData.map((data, idx) => {
-                const heightPercent = (data.starCount / maxStars) * 80;
-                return (
-                  <div key={idx} className={`flex flex-col items-center h-full justify-end ${barWidth}`}>
-                    {/* 星数ラベル（1週間のみ表示） */}
-                    {timeRange === '1week' && (
-                      <span className="text-[9px] font-black text-yellow-600 mb-0.5">
-                        {data.starCount > 0 ? `${data.starCount}★` : ''}
-                      </span>
-                    )}
-                    {/* 棒 */}
-                    <div
-                      className="w-full rounded-t transition-all duration-500"
-                      style={{
-                        height: `${Math.max(heightPercent, data.starCount > 0 ? 2 : 0)}%`,
-                        backgroundColor: data.starCount >= 5 ? '#FFCE54' : '#FFE8A3'
-                      }}
-                    />
-                    {/* X軸ラベル：月の変わり目は「月」、それ以外は「日」 */}
-                    <div className="flex flex-col items-center mt-0.5">
-                      {data.isMonthStart && timeRange !== '1week' && (
-                        <span className="text-[8px] font-black text-quest-mission leading-none">
-                          {data.monthLabel}
+            <div className={timeRange === '3months' ? 'min-w-max px-1' : 'w-full'}>
+              {/* 棒エリア */}
+              <div className={`h-36 flex items-end ${barGap} pt-4 border-b border-gray-100`}>
+                {dailyData.map((data, idx) => {
+                  const heightPercent = (data.starCount / maxStars) * 85;
+                  return (
+                    <div key={`bar-${idx}`} className={`flex flex-col items-center h-full justify-end ${barWidth}`}>
+                      {timeRange === '1week' && (
+                        <span className="text-[9px] font-black text-yellow-600 mb-0.5 leading-none">
+                          {data.starCount > 0 ? `${data.starCount}★` : ''}
                         </span>
                       )}
-                      <span className={`font-bold text-text-muted whitespace-nowrap ${timeRange === '1week' ? 'text-[10px]' : 'text-[8px]'}`}>
-                        {data.axisLabel}
-                      </span>
+                      <div
+                        className="w-full rounded-t transition-all duration-500"
+                        style={{
+                          height: `${Math.max(heightPercent, data.starCount > 0 ? 4 : 0)}%`,
+                          backgroundColor: data.starCount >= 5 ? '#FFCE54' : '#FFE8A3'
+                        }}
+                      />
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+
+              {/* X軸ラベルエリア（棒の底辺を揃えるため分離） */}
+              <div className={`flex ${barGap} pt-1 h-7`}>
+                {dailyData.map((data, idx) => {
+                  const visible = showDayLabel(idx, data.isMonthStart);
+                  return (
+                    <div key={`lbl-${idx}`} className={`flex flex-col items-center ${barWidth} overflow-visible`}>
+                      {visible && (
+                        <>
+                          <span className={`font-bold text-text-muted whitespace-nowrap leading-tight ${timeRange === '1week' ? 'text-[10px]' : 'text-[9px]'}`}>
+                            {data.axisLabel}
+                          </span>
+                          {data.isMonthStart && timeRange !== '1week' && (
+                            <span className="text-[8px] font-black text-quest-mission whitespace-nowrap leading-none">
+                              {data.monthLabel}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -252,17 +296,22 @@ export default function AnalyticsPage() {
 
         {/* 2. 折れ線グラフ（日別・気分） */}
         <section className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm space-y-3">
-          <div>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-sm font-bold text-text-muted flex items-center gap-1.5">
               <Smile className="w-4 h-4 text-quest-event" />
               心の状態の推移（日別・{rangeLabel}）
             </h2>
-            <p className="text-[10px] text-gray-400 font-semibold mt-0.5">{monthRangeText} ／ 横スクロールで全期間確認</p>
+            <span className="text-xs font-extrabold text-amber-700 bg-amber-50 border border-amber-100 px-2.5 py-0.5 rounded-full">
+              {monthRangeText}
+            </span>
           </div>
+          {timeRange === '3months' && (
+            <p className="text-[10px] text-gray-400 font-semibold -mt-1">👉 横スクロールで全90日を確認できます</p>
+          )}
 
           <div className="overflow-x-auto no-scrollbar pt-2">
-            <div style={{ minWidth: `${svgWidth}px` }}>
-              <svg viewBox={`0 0 ${svgWidth} 160`} className="w-full h-auto overflow-visible">
+            <div style={timeRange === '3months' ? { minWidth: `${svgWidth}px` } : undefined} className={timeRange !== '3months' ? 'w-full' : ''}>
+              <svg viewBox={`0 0 ${svgWidth} 165`} className="w-full h-auto overflow-visible">
                 {/* グリッド線 & 感情ラベル */}
                 {[
                   { val: 5, label: '😆' },
@@ -283,7 +332,7 @@ export default function AnalyticsPage() {
                 {/* 月の区切り線 */}
                 {svgPoints.filter((p) => p.isMonthStart && timeRange !== '1week').map((p, i) => (
                   <g key={`month-${i}`}>
-                    <line x1={p.x} y1="0" x2={p.x} y2="130" stroke="#93C5FD" strokeWidth="1" strokeDasharray="4" opacity="0.6" />
+                    <line x1={p.x} y1="0" x2={p.x} y2="132" stroke="#93C5FD" strokeWidth="1" strokeDasharray="4" opacity="0.6" />
                     <text x={p.x + 2} y="10" fontSize="9" fill="#3B82F6" fontWeight="bold">{p.monthLabel}</text>
                   </g>
                 ))}
@@ -294,7 +343,7 @@ export default function AnalyticsPage() {
                     d={pathD}
                     fill="none"
                     stroke="#FFCE54"
-                    strokeWidth="2.5"
+                    strokeWidth={timeRange === '1week' ? 2.5 : 2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
@@ -305,30 +354,38 @@ export default function AnalyticsPage() {
                   <g key={idx}>
                     {showDot(idx) && (
                       <>
-                        <circle cx={p.x} cy={p.y} r={timeRange === '3months' ? 2.5 : 4} fill="#FFF" stroke="#FFCE54" strokeWidth="2" />
-                        <circle cx={p.x} cy={p.y} r={timeRange === '3months' ? 1 : 1.5} fill="#FFCE54" />
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={timeRange === '1week' ? 4 : 2.5}
+                          fill="#FFF"
+                          stroke="#FFCE54"
+                          strokeWidth={timeRange === '1week' ? 2 : 1.5}
+                        />
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={timeRange === '1week' ? 1.5 : 1}
+                          fill="#FFCE54"
+                        />
                       </>
                     )}
-                    {/* 1週間：絵文字と日付ラベル */}
-                    {timeRange === '1week' && (
-                      <>
-                        {p.emoji && (
-                          <text x={p.x} y={p.y - 12} textAnchor="middle" fontSize="12">{p.emoji}</text>
-                        )}
-                        <text x={p.x} y="155" textAnchor="middle" fontSize="9" fill="#718096" fontWeight="bold">
-                          {p.label}
-                        </text>
-                      </>
-                    )}
-                    {/* 1か月：5日ごとにラベル */}
-                    {timeRange === '1month' && idx % 5 === 0 && (
-                      <text x={p.x} y="155" textAnchor="middle" fontSize="8" fill="#718096" fontWeight="bold">
-                        {p.label}
+                    {/* 絵文字（1週間・1か月で表示） */}
+                    {timeRange !== '3months' && p.emoji && (
+                      <text x={p.x} y={p.y - 8} textAnchor="middle" fontSize={timeRange === '1week' ? 12 : 9}>
+                        {p.emoji}
                       </text>
                     )}
-                    {/* 3か月：7日ごとにラベル */}
-                    {timeRange === '3months' && idx % 7 === 0 && (
-                      <text x={p.x} y="155" textAnchor="middle" fontSize="7" fill="#718096" fontWeight="bold">
+                    {/* X軸日付ラベル */}
+                    {showDayLabel(idx, p.isMonthStart) && (
+                      <text
+                        x={p.x}
+                        y="156"
+                        textAnchor="middle"
+                        fontSize={timeRange === '1week' ? 9 : 8}
+                        fill="#718096"
+                        fontWeight="bold"
+                      >
                         {p.label}
                       </text>
                     )}
