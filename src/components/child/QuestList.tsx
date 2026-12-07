@@ -16,6 +16,7 @@ import {
   Crown,
   Flame,
   Play,
+  Bell,
 } from 'lucide-react';
 
 interface QuestListProps {
@@ -111,6 +112,7 @@ export default function QuestList({
       time,
       stamp,
       goal,
+      notifyBeforeMinutes,
     } = pin;
 
     const isSpotlight = isToday && questId === nextTodoId;
@@ -219,6 +221,13 @@ export default function QuestList({
                   <Clock className="w-2.5 h-2.5 text-gray-400" />
                   {time || 'いつでも'}
                 </span>
+
+                {status === 'todo' && time && notifyBeforeMinutes && notifyBeforeMinutes > 0 ? (
+                  <span className="flex items-center gap-0.5 text-[9px] font-extrabold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-full border border-amber-200">
+                    <Bell className="w-2.5 h-2.5 text-amber-500" />
+                    {notifyBeforeMinutes}分前
+                  </span>
+                ) : null}
 
                 {stamp && (
                   <button

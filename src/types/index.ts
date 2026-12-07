@@ -108,6 +108,7 @@ export interface MapPin {
   goal?: string;
   location?: string;
   reward?: string;
+  notifyBeforeMinutes?: 0 | 5 | 10;
 }
 
 // 実際にカレンダー・地図に登録された予定の情報
@@ -132,6 +133,7 @@ export interface RegisteredQuest {
   stamp?: string;              // 親からの承認スタンプ (例: 💮 たいへんよくできました)
   stampViewed?: boolean;       // 子どもがスタンプ確認モーダルを見たかどうか
   completedAt?: string;        // 完了報告時刻 (ISO文字列)
+  notifyBeforeMinutes?: 0 | 5 | 10; // 開始前のリマインド通知 (0=なし, 5=5分前, 10=10分前)
 }
 
 // 親があらかじめ設定しておく予定のテンプレート

@@ -4,7 +4,8 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
-import { ArrowLeft, Save, Calendar, Clock, MapPin as MapPinIcon, Users, FileText, CheckSquare, Target, Settings, Sparkles, Plus } from 'lucide-react';
+import { formatTimeRange, parseTimeRangeParts } from '@/lib/missionReminder';
+import { ArrowLeft, Save, Calendar, Clock, MapPin as MapPinIcon, Users, FileText, CheckSquare, Target, Settings, Sparkles, Plus, Bell } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import ChildBottomNav from '@/components/child/ChildBottomNav';
 
@@ -25,10 +26,13 @@ function QuestForm() {
   // フォームステート
   const [date, setDate] = useState('');
   
-  // 時間帯ステート（何時から何時まで）
+  // 時間帯ステート（何時何分から何時何分まで ＋ 開始前リマインド）
   const [isTimeRangeActive, setIsTimeRangeActive] = useState(false);
   const [startTime, setStartTime] = useState('9');
+  const [startMin, setStartMin] = useState('00');
   const [endTime, setEndTime] = useState('17');
+  const [endMin, setEndMin] = useState('00');
+  const [notifyBeforeMinutes, setNotifyBeforeMinutes] = useState<0 | 5 | 10>(5);
   
   // どこで（場所）ステート
   const [selectedLocation, setSelectedLocation] = useState('自宅');
@@ -79,16 +83,20 @@ function QuestForm() {
         setIsRecurring(!!target.isRecurring);
         setRecurrenceDays(target.recurrenceDays || []);
 
-        // 時間帯の逆変換
+        // 時間帯・リマインドの逆変換
         if (target.time) {
           setIsTimeRangeActive(true);
-          const match = target.time.match(/(\d+)時から(\d+)時まで/);
-          if (match) {
-            setStartTime(match[1]);
-            setEndTime(match[2]);
+          const parsed = parseTimeRangeParts(target.time);
+          if (parsed) {
+            setStartTime(parsed.startHour);
+            setStartMin(parsed.startMin);
+            setEndTime(parsed.endHour);
+            setEndMin(parsed.endMin);
           }
+          setNotifyBeforeMinutes(target.notifyBeforeMinutes ?? 5);
         } else {
           setIsTimeRangeActive(false);
+          setNotifyBeforeMinutes(target.notifyBeforeMinutes ?? 5);
         }
 
         // 場所の逆変換
@@ -144,7 +152,8 @@ function QuestForm() {
     }
 
     // 時間帯、場所、だれとの設定値を取得
-    const timeValue = isTimeRangeActive ? `${startTime}時から${endTime}時まで` : undefined;
+    const timeValue = isTimeRangeActive ? formatTimeRange(startTime, startMin, endTime, endMin) : undefined;
+    const notifyValue = isTimeRangeActive ? notifyBeforeMinutes : undefined;
     const locationValue = selectedLocation === 'その他' ? customLocation.trim() : selectedLocation;
     const peopleValue = selectedPerson === 'その他' ? customPerson.trim() : selectedPerson;
 
@@ -169,7 +178,7 @@ function QuestForm() {
 
       updateQuest(updateTargetId, {
         title,
-        type: isSpecial ? 'event' : 'mission',
+        type: isSpecial ? 'event' : (isRecurring ? 'routine' : 'mission'),
         date,
         time: timeValue,
         location: locationValue || undefined,
@@ -182,13 +191,14 @@ function QuestForm() {
         recurrenceDays,
         isEventJudgmentDay: isSpecial,
         bonusStars: isSpecial ? 5 : undefined,
+        notifyBeforeMinutes: notifyValue,
       });
 
       alert('予定を変更しました！✨');
     } else {
       addQuest({
         title,
-        type: isSpecial ? 'event' : 'mission',
+        type: isSpecial ? 'event' : (isRecurring ? 'routine' : 'mission'),
         date,
         time: timeValue,
         location: locationValue || undefined,
@@ -201,6 +211,7 @@ function QuestForm() {
         recurrenceDays,
         isEventJudgmentDay: isSpecial,
         bonusStars: isSpecial ? 5 : undefined,
+        notifyBeforeMinutes: notifyValue,
       });
 
 
@@ -370,30 +381,81 @@ function QuestForm() {
               </div>
 
               {isTimeRangeActive && (
-                <div className="flex items-center justify-center flex-wrap gap-2 bg-gray-50 border border-gray-100 p-3.5 rounded-2xl animate-fade-in">
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
-                    <select
-                      value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
-                      className="px-2.5 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
-                    >
-                      {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
-                        <option key={h} value={h}>{h}</option>
-                      ))}
-                    </select>
-                    <span className="text-xs font-bold text-text-muted">時から</span>
+                <div className="space-y-3 bg-gray-50 border border-gray-100 p-3.5 rounded-2xl animate-fade-in">
+                  <div className="flex items-center justify-center flex-wrap gap-2">
+                    <div className="flex items-center gap-1 whitespace-nowrap">
+                      <select
+                        value={startTime}
+                        onChange={(e) => setStartTime(e.target.value)}
+                        className="px-2 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
+                      >
+                        {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
+                          <option key={h} value={h}>{h}</option>
+                        ))}
+                      </select>
+                      <span className="text-xs font-bold text-text-muted">時</span>
+                      <select
+                        value={startMin}
+                        onChange={(e) => setStartMin(e.target.value)}
+                        className="px-2 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
+                      >
+                        {Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0')).map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                      <span className="text-xs font-bold text-text-muted">分から</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 whitespace-nowrap">
+                      <select
+                        value={endTime}
+                        onChange={(e) => setEndTime(e.target.value)}
+                        className="px-2 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
+                      >
+                        {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
+                          <option key={h} value={h}>{h}</option>
+                        ))}
+                      </select>
+                      <span className="text-xs font-bold text-text-muted">時</span>
+                      <select
+                        value={endMin}
+                        onChange={(e) => setEndMin(e.target.value)}
+                        className="px-2 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
+                      >
+                        {Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0')).map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                      <span className="text-xs font-bold text-text-muted">分まで</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5 whitespace-nowrap">
-                    <select
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="px-2.5 py-2 rounded-lg border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white"
-                    >
-                      {Array.from({ length: 24 }, (_, i) => i.toString()).map((h) => (
-                        <option key={h} value={h}>{h}</option>
+
+                  {/* 開始前のお知らせ選択 */}
+                  <div className="pt-2.5 border-t border-gray-200/70 space-y-1.5">
+                    <label className="text-[11px] font-bold text-text-muted flex items-center gap-1">
+                      <Bell className="w-3.5 h-3.5 text-amber-500" />
+                      <span>開始前のお知らせ（アプリを開いている間）</span>
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { val: 5, label: '🔔 5分前' },
+                        { val: 10, label: '🔔 10分前' },
+                        { val: 0, label: 'お知らせなし' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setNotifyBeforeMinutes(opt.val)}
+                          className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                            notifyBeforeMinutes === opt.val
+                              ? 'bg-amber-500 text-white border-transparent shadow-xs'
+                              : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
                       ))}
-                    </select>
-                    <span className="text-xs font-bold text-text-muted">時まで</span>
+                    </div>
                   </div>
                 </div>
               )}

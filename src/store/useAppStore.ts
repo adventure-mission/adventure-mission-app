@@ -309,6 +309,7 @@ export const useAppStore = create<AppState>()(
                 difficulty: updated.difficulty !== undefined ? updated.difficulty : q.difficulty,
                 isEventJudgmentDay: updated.isEventJudgmentDay !== undefined ? updated.isEventJudgmentDay : q.isEventJudgmentDay,
                 bonusStars: updated.bonusStars !== undefined ? updated.bonusStars : q.bonusStars,
+                notifyBeforeMinutes: updated.notifyBeforeMinutes !== undefined ? updated.notifyBeforeMinutes : q.notifyBeforeMinutes,
               };
               updatedQuests.push(u);
               return u;
@@ -511,6 +512,7 @@ export const useAppStore = create<AppState>()(
               ...q,
               stampViewed: local.stampViewed ?? q.stampViewed,
               completedAt: local.completedAt ?? q.completedAt,
+              notifyBeforeMinutes: local.notifyBeforeMinutes ?? q.notifyBeforeMinutes,
             };
           });
         }

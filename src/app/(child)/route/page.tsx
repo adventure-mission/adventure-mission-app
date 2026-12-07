@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { useQuestSync } from '@/hooks/useQuestSync';
@@ -16,6 +16,9 @@ import {
   Sparkles,
   Gift,
   ChevronRight,
+  Bell,
+  BellOff,
+  AlarmClock,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import CampView from '../camp/page';
@@ -24,6 +27,11 @@ import StreakBadge from '@/components/child/StreakBadge';
 import AllClearModal from '@/components/child/AllClearModal';
 import StampReceivedModal from '@/components/child/StampReceivedModal';
 import { formatLocalDate, getTodayLocalDateStr } from '@/lib/dateUtils';
+import {
+  parseQuestStartMinutes,
+  playGentleChime,
+  sendLocalBrowserNotification,
+} from '@/lib/missionReminder';
 
 export default function RoutePage() {
   const router = useRouter();
@@ -45,6 +53,13 @@ export default function RoutePage() {
   const [streakToast, setStreakToast] = useState<{ show: boolean; streak: number } | null>(null);
   const [showAllClearModal, setShowAllClearModal] = useState(false);
   const [activeStampQuest, setActiveStampQuest] = useState<RegisteredQuest | null>(null);
+  const [isReminderSoundOn, setIsReminderSoundOn] = useState<boolean>(true);
+  const [currentMinutesOfDay, setCurrentMinutesOfDay] = useState<number>(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+  const [dismissedReminderIds, setDismissedReminderIds] = useState<Record<string, boolean>>({});
+  const notifiedQuestKeysRef = useRef<Set<string>>(new Set());
 
   const streakInfo = calculateStreak(quests);
   const pendingCount = quests.filter((q) => q.status === 'pending').length;
@@ -53,7 +68,24 @@ export default function RoutePage() {
   useEffect(() => {
     setMounted(true);
     generateRecurringInstances();
+    try {
+      const saved = localStorage.getItem('adventure-reminder-sound');
+      if (saved === 'off') setIsReminderSoundOn(false);
+    } catch {
+      // ignore storage errors
+    }
   }, [generateRecurringInstances]);
+
+  // 15秒ごとに現在時刻（分）を更新して開始前リマインドをチェック
+  useEffect(() => {
+    const updateClock = () => {
+      const now = new Date();
+      setCurrentMinutesOfDay(now.getHours() * 60 + now.getMinutes());
+    };
+    updateClock();
+    const timer = setInterval(updateClock, 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   const getFormattedDate = (tab: 'today' | 'tomorrow') => {
     const d = new Date();
@@ -96,22 +128,12 @@ export default function RoutePage() {
         goal: q.goal,
         location: q.location,
         reward: q.reward,
+        notifyBeforeMinutes: q.notifyBeforeMinutes,
       }));
 
-    const parseStartTime = (timeStr?: string): number | null => {
-      if (!timeStr || timeStr === 'いつでも') return null;
-      const match = timeStr.match(/(\d+)(?:時|:)?(\d+)?/);
-      if (match) {
-        const hours = parseInt(match[1], 10);
-        const minutes = match[2] ? parseInt(match[2], 10) : timeStr.includes('30分') ? 30 : 0;
-        return hours * 60 + minutes;
-      }
-      return 9999;
-    };
-
     filtered.sort((a, b) => {
-      const timeA = parseStartTime(a.time);
-      const timeB = parseStartTime(b.time);
+      const timeA = parseQuestStartMinutes(a.time);
+      const timeB = parseQuestStartMinutes(b.time);
       if (timeA !== null && timeB !== null) return timeA - timeB;
       if (timeA !== null && timeB === null) return -1;
       if (timeA === null && timeB !== null) return 1;
@@ -163,6 +185,66 @@ export default function RoutePage() {
       (a, b) =>
         b.allocated_stars / b.required_stars - a.allocated_stars / a.required_stars
     )[0];
+
+  // 開始時刻が近い「今日の未完了ミッション」を算出
+  const upcomingReminder = (() => {
+    const candidates = quests
+      .filter((q) => {
+        if (q.date !== todayStr || q.isRecurring || q.status !== 'todo') return false;
+        if (q.notifyBeforeMinutes === 0 || dismissedReminderIds[q.id]) return false;
+        const startMin = parseQuestStartMinutes(q.time);
+        if (startMin === null) return false;
+        const windowMin = q.notifyBeforeMinutes ?? 5;
+        const diff = startMin - currentMinutesOfDay;
+        return diff >= -5 && diff <= windowMin;
+      })
+      .map((q) => {
+        const startMin = parseQuestStartMinutes(q.time)!;
+        return { quest: q, diffMinutes: startMin - currentMinutesOfDay };
+      })
+      .sort((a, b) => a.diffMinutes - b.diffMinutes);
+
+    return candidates[0] || null;
+  })();
+
+  // リマインド時刻に入ったらチャイム＆ブラウザ通知を1回だけ発火
+  useEffect(() => {
+    if (!mounted || !upcomingReminder || !isReminderSoundOn) return;
+    const { quest, diffMinutes } = upcomingReminder;
+    const key = `${todayStr}_${quest.id}`;
+    if (notifiedQuestKeysRef.current.has(key)) return;
+
+    notifiedQuestKeysRef.current.add(key);
+    playGentleChime();
+    if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate([50, 40, 50]);
+    }
+    const bodyText =
+      diffMinutes > 0
+        ? `あと${diffMinutes}分で「${quest.title}」の時間だよ！（★${quest.difficulty}）`
+        : `「${quest.title}」のスタート時間だよ！やってみよう！`;
+    sendLocalBrowserNotification('⏰ もうすぐミッション！', bodyText);
+  }, [mounted, upcomingReminder, isReminderSoundOn, todayStr]);
+
+  const handleToggleReminderSound = async () => {
+    const next = !isReminderSoundOn;
+    setIsReminderSoundOn(next);
+    try {
+      localStorage.setItem('adventure-reminder-sound', next ? 'on' : 'off');
+    } catch {
+      // ignore storage errors
+    }
+    if (next) {
+      playGentleChime();
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+        try {
+          await Notification.requestPermission();
+        } catch {
+          // ignore permission errors
+        }
+      }
+    }
+  };
 
   useEffect(() => {
     if (profile && profile.is_sleep_mode) {
@@ -300,9 +382,9 @@ export default function RoutePage() {
           </div>
         </div>
 
-        {/* 2行目: 今日の進捗バー＆保有星数 */}
-        <div className="px-3.5 pb-2 flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-yellow-50 border border-yellow-200 px-2.5 py-0.5 rounded-full">
+        {/* 2行目: 今日の進捗バー＆通知スイッチ＆保有星数 */}
+        <div className="px-3.5 pb-2 flex items-center gap-1.5">
+          <div className="flex items-center gap-1 bg-yellow-50 border border-yellow-200 px-2 py-0.5 rounded-full">
             <span className="text-[10px] font-bold text-yellow-800">
               {activeTab === 'today' ? '今日:' : '明日:'}
             </span>
@@ -312,12 +394,30 @@ export default function RoutePage() {
             </span>
           </div>
 
+          <button
+            type="button"
+            onClick={handleToggleReminderSound}
+            className={`flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold active:scale-95 transition-all ${
+              isReminderSoundOn
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-gray-50 border-gray-200 text-gray-400'
+            }`}
+            title="開始前のお知らせ音・通知のON/OFF"
+          >
+            {isReminderSoundOn ? (
+              <Bell className="w-3 h-3 text-amber-500" />
+            ) : (
+              <BellOff className="w-3 h-3 text-gray-400" />
+            )}
+            <span>{isReminderSoundOn ? 'お知らせON' : 'OFF'}</span>
+          </button>
+
           <div className="flex-1" />
 
           <button
             type="button"
             onClick={() => router.push('/wishes')}
-            className="flex items-center gap-1 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-0.5 rounded-full active:scale-95 transition-all"
+            className="flex items-center gap-1 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2 py-0.5 rounded-full active:scale-95 transition-all"
           >
             <span className="text-[10px] font-bold text-blue-700">もち星:</span>
             <Star className="w-3 h-3 text-blue-500 fill-blue-400" />
@@ -422,6 +522,56 @@ export default function RoutePage() {
           </button>
         </div>
       </div>
+
+      {/* 開始前リマインドバナー（アプリ起動中の即時アクション促し） */}
+      {activeTab === 'today' && upcomingReminder && (
+        <div className="px-3.5 pt-2.5 bg-background-light">
+          <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white rounded-2xl p-3 shadow-md shadow-orange-200/60 flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-1 duration-200">
+            <button
+              type="button"
+              onClick={() => router.push(`/quest/${upcomingReminder.quest.id}`)}
+              className="flex items-center gap-2.5 flex-1 min-w-0 text-left"
+            >
+              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0 animate-bounce">
+                <AlarmClock className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-black text-amber-100 block leading-tight">
+                  {upcomingReminder.diffMinutes > 0
+                    ? `⏰ あと ${upcomingReminder.diffMinutes}分 でスタート！`
+                    : '⏰ いまスタートの時間だよ！'}
+                </span>
+                <p className="text-xs font-black truncate">
+                  {upcomingReminder.quest.title}（★{upcomingReminder.quest.difficulty}）
+                </p>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => router.push(`/quest/${upcomingReminder.quest.id}`)}
+                className="px-2.5 py-1.5 bg-white text-orange-600 text-[11px] font-black rounded-xl shadow-xs active:scale-95 transition-transform"
+              >
+                始める ▶
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDismissedReminderIds((prev) => ({
+                    ...prev,
+                    [upcomingReminder.quest.id]: true,
+                  }))
+                }
+                className="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center justify-center"
+                title="閉じる"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ミッションリスト */}
       <QuestList
