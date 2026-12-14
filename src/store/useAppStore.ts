@@ -62,18 +62,6 @@ export const initialWishes: Wish[] = [
     created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
   },
   {
-    id: 'w2',
-    child_id: 'default_family',
-    title: 'サーティワンのアイス',
-    category: 'food',
-    required_stars: 35,
-    allocated_stars: 35,
-    memo: 'ポッピングシャワーを食べたい！',
-    estimated_price: 420,
-    status: 'ready_to_grant',
-    created_at: new Date(Date.now() - 86400000 * 5).toISOString(),
-  },
-  {
     id: 'w3',
     child_id: 'default_family',
     title: '新しいマンガ 1冊',

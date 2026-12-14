@@ -279,13 +279,27 @@ export default function ParentDashboard() {
                     </span>
                   </div>
 
-                  <button
-                    onClick={() => handleGrantWish(wish.id)}
-                    className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs rounded-2xl shadow-md shadow-emerald-200 active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>プレゼント完了（引き換え）！🎁</span>
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => handleGrantWish(wish.id)}
+                      className="flex-1 sm:flex-initial px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs rounded-2xl shadow-md shadow-emerald-200 active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>プレゼント完了（引き換え）！🎁</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm(`「${wish.title}」を削除しますか？\n※ 貯金された星(★${wish.allocated_stars})は子どもの手元に返還されます`)) {
+                          deleteWish(wish.id);
+                        }
+                      }}
+                      className="p-2.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors border border-gray-200"
+                      title="削除"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
