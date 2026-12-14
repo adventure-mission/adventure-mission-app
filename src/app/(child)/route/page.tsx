@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import CampView from '../camp/page';
-import { calculateStreak } from '@/lib/streak';
+import { calculateStreak, isStaleRecurringTodo } from '@/lib/streak';
 import StreakBadge from '@/components/child/StreakBadge';
 import AllClearModal from '@/components/child/AllClearModal';
 import StampReceivedModal from '@/components/child/StampReceivedModal';
@@ -112,9 +112,10 @@ export default function RoutePage() {
     };
 
     const targetDate = getTargetDateStr(activeTab);
+    const masterMap = new Map(quests.filter((q) => q.isRecurring).map((q) => [q.id, q]));
 
     const filtered: MapPin[] = quests
-      .filter((q) => q.date === targetDate && !q.isRecurring)
+      .filter((q) => q.date === targetDate && !q.isRecurring && !isStaleRecurringTodo(q, masterMap))
       .map((q) => ({
         questId: q.id,
         title: q.title,
@@ -143,10 +144,15 @@ export default function RoutePage() {
     setQuestsList(filtered);
   }, [activeTab, quests, mounted]);
 
-  // 今日の実際の進捗（お休み以外で計算）
+  // 今日の実際の進捗（お休みおよび不整合な繰り返しtodo以外で計算）
   const todayStr = getTodayLocalDateStr();
+  const masterMapForToday = new Map(quests.filter((q) => q.isRecurring).map((q) => [q.id, q]));
   const todayActiveQuests = quests.filter(
-    (q) => q.date === todayStr && !q.isRecurring && q.status !== 'skipped'
+    (q) =>
+      q.date === todayStr &&
+      !q.isRecurring &&
+      q.status !== 'skipped' &&
+      !isStaleRecurringTodo(q, masterMapForToday)
   );
   const todayCompletedOrPendingCount = todayActiveQuests.filter(
     (q) => q.status === 'completed' || q.status === 'pending'
@@ -191,6 +197,7 @@ export default function RoutePage() {
     const candidates = quests
       .filter((q) => {
         if (q.date !== todayStr || q.isRecurring || q.status !== 'todo') return false;
+        if (isStaleRecurringTodo(q, masterMapForToday)) return false;
         if (q.notifyBeforeMinutes === 0 || dismissedReminderIds[q.id]) return false;
         const startMin = parseQuestStartMinutes(q.time);
         if (startMin === null) return false;
@@ -283,7 +290,8 @@ export default function RoutePage() {
           q.date === currentTodayStr &&
           !q.isRecurring &&
           q.id !== questId &&
-          q.status === 'todo'
+          q.status === 'todo' &&
+          !isStaleRecurringTodo(q, masterMapForToday)
       ).length;
 
       const isFinishingToday = isTodayQuest && remainingTodoToday === 0;

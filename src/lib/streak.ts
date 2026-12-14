@@ -27,6 +27,22 @@ export const getOffsetDateStr = (offset = 0, baseDate = new Date()): string => {
 };
 
 /**
+ * 繰り返し予定の子インスタンスのうち、親の繰り返し曜日設定から外れた未完了(todo)予定かどうかを判定する
+ */
+export function isStaleRecurringTodo(
+  q: RegisteredQuest,
+  masterMap: Map<string, RegisteredQuest>
+): boolean {
+  if (q.isRecurring || q.status !== 'todo' || !q.parentRecurringId) return false;
+  const master = masterMap.get(q.parentRecurringId);
+  if (!master || !master.isRecurring || !master.recurrenceDays || master.recurrenceDays.length === 0) {
+    return false;
+  }
+  const dow = parseLocalDateStr(q.date).getDay();
+  return !master.recurrenceDays.includes(dow);
+}
+
+/**
  * 連続達成日数（ストリーク）を計算する
  * 
  * ルール:
@@ -38,9 +54,12 @@ export const getOffsetDateStr = (offset = 0, baseDate = new Date()): string => {
 export function calculateStreak(quests: RegisteredQuest[], baseDate = new Date()): StreakInfo {
   const todayStr = getOffsetDateStr(0, baseDate);
   const dayNames = ['日', '月', '火', '水', '木', '金', '土'];
+  const masterMap = new Map(quests.filter((q) => q.isRecurring).map((q) => [q.id, q]));
 
-  // 1. 今日の達成状況（「お休み(skipped)」を除いた予定で判定）
-  const todayQuests = quests.filter((q) => q.date === todayStr && !q.isRecurring);
+  // 1. 今日の達成状況（「お休み(skipped)」および不整合な繰り返しtodoを除いた予定で判定）
+  const todayQuests = quests.filter(
+    (q) => q.date === todayStr && !q.isRecurring && !isStaleRecurringTodo(q, masterMap)
+  );
   const activeTodayQuests = todayQuests.filter((q) => q.status !== 'skipped');
   const todayTotalCount = activeTodayQuests.length;
   const todayPendingOrDoneCount = activeTodayQuests.filter(
@@ -50,7 +69,9 @@ export function calculateStreak(quests: RegisteredQuest[], baseDate = new Date()
 
   // 各日付の判定関数（「お休み」以外の予定が1件以上あり、かつ全件完了/確認中の場合達成）
   const isDayAchieved = (dateStr: string): { achieved: boolean; hasQuests: boolean } => {
-    const dayQuests = quests.filter((q) => q.date === dateStr && !q.isRecurring);
+    const dayQuests = quests.filter(
+      (q) => q.date === dateStr && !q.isRecurring && !isStaleRecurringTodo(q, masterMap)
+    );
     const activeQuests = dayQuests.filter((q) => q.status !== 'skipped');
     if (activeQuests.length === 0) {
       return { achieved: false, hasQuests: false };

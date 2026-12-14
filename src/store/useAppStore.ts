@@ -7,10 +7,12 @@ import {
   syncSaveDiary,
   syncUpdateProfile,
   syncDeleteQuest,
+  syncDeleteQuestsByIds,
   syncSaveWish,
   syncDeleteWish,
 } from '@/lib/syncService';
-import { formatLocalDate, getTodayLocalDateStr } from '@/lib/dateUtils';
+import { formatLocalDate, getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
+import { isStaleRecurringTodo } from '@/lib/streak';
 
 // 初期状態のための日付文字列取得 (ローカル時間・JST基準)
 const getTodayStr = (offset = 0) => getTodayLocalDateStr(offset);
@@ -230,64 +232,108 @@ export const useAppStore = create<AppState>()(
         ))
       })),
 
-      generateRecurringInstances: () => set((state) => {
-        const recurringMasters = state.quests.filter((q) => q.isRecurring && q.recurrenceDays && q.recurrenceDays.length > 0);
-        if (recurringMasters.length === 0) return {};
-
-        const newQuests = [...state.quests];
+      generateRecurringInstances: () => {
         const addedQuests: RegisteredQuest[] = [];
-        let hasChanges = false;
-        const start = new Date();
+        const deletedIds: string[] = [];
 
-        recurringMasters.forEach((master) => {
-          for (let i = 0; i <= 60; i++) {
-            const current = new Date(start);
-            current.setDate(start.getDate() + i);
-            const currentDay = current.getDay();
+        set((state) => {
+          const recurringMasters = state.quests.filter(
+            (q) => q.isRecurring && q.recurrenceDays && q.recurrenceDays.length > 0
+          );
+          const masterMap = new Map(recurringMasters.map((m) => [m.id, m]));
 
-            if (master.recurrenceDays?.includes(currentDay)) {
-              const dateStr = formatLocalDate(current);
-              const instanceId = `q_instance_${master.id}_${dateStr}`;
-              
-              const exists = state.quests.some((q) => q.id === instanceId || (q.parentRecurringId === master.id && q.date === dateStr));
-              if (!exists) {
-                const instance: RegisteredQuest = {
-                  ...master,
-                  id: instanceId,
-                  date: dateStr,
-                  status: 'todo',
-                  isRecurring: false,
-                  parentRecurringId: master.id
-                };
-                newQuests.push(instance);
-                addedQuests.push(instance);
-                hasChanges = true;
+          // 1. 親の繰り返し曜日設定から外れた未完了(todo)の子インスタンスを除去
+          const cleanedQuests = state.quests.filter((q) => {
+            if (isStaleRecurringTodo(q, masterMap)) {
+              deletedIds.push(q.id);
+              return false;
+            }
+            return true;
+          });
+
+          if (recurringMasters.length === 0) {
+            return deletedIds.length > 0 ? { quests: cleanedQuests } : {};
+          }
+
+          const newQuests = [...cleanedQuests];
+          const start = new Date();
+
+          // 2. 今日から60日分の不足インスタンスを生成
+          recurringMasters.forEach((master) => {
+            for (let i = 0; i <= 60; i++) {
+              const current = new Date(start);
+              current.setDate(start.getDate() + i);
+              const currentDay = current.getDay();
+
+              if (master.recurrenceDays?.includes(currentDay)) {
+                const dateStr = formatLocalDate(current);
+                const instanceId = `q_instance_${master.id}_${dateStr}`;
+
+                const exists = newQuests.some(
+                  (q) =>
+                    q.id === instanceId ||
+                    (q.parentRecurringId === master.id && q.date === dateStr)
+                );
+                if (!exists) {
+                  const instance: RegisteredQuest = {
+                    ...master,
+                    id: instanceId,
+                    date: dateStr,
+                    status: 'todo',
+                    isRecurring: false,
+                    parentRecurringId: master.id,
+                  };
+                  newQuests.push(instance);
+                  addedQuests.push(instance);
+                }
               }
             }
+          });
+
+          if (deletedIds.length > 0 || addedQuests.length > 0) {
+            return { quests: newQuests };
           }
+          return {};
         });
 
-        if (hasChanges) {
-          syncSaveQuestsBulk(addedQuests);
-          return { quests: newQuests };
+        if (deletedIds.length > 0) {
+          syncDeleteQuestsByIds(deletedIds);
         }
-        return {};
-      }),
+        if (addedQuests.length > 0) {
+          syncSaveQuestsBulk(addedQuests);
+        }
+      },
 
       updateQuest: (id, updated) => {
         const updatedQuests: RegisteredQuest[] = [];
+        const deletedIds: string[] = [];
+
         set((state) => {
           const target = state.quests.find((q) => q.id === id);
           if (!target) return {};
 
-          const isMaster = target.isRecurring;
-          const newQuests = state.quests.map((q) => {
+          const nextMaster: RegisteredQuest = { ...target, ...updated };
+          const wasOrIsMaster = Boolean(target.isRecurring || nextMaster.isRecurring);
+          const nextIsRecurring = Boolean(nextMaster.isRecurring);
+          const nextDays = nextMaster.recurrenceDays || [];
+
+          const newQuests: RegisteredQuest[] = [];
+
+          for (const q of state.quests) {
             if (q.id === id) {
-              const u = { ...q, ...updated };
-              updatedQuests.push(u);
-              return u;
+              updatedQuests.push(nextMaster);
+              newQuests.push(nextMaster);
+              continue;
             }
-            if (isMaster && q.parentRecurringId === id && q.status === 'todo') {
+
+            if (wasOrIsMaster && q.parentRecurringId === id && q.status === 'todo') {
+              const dow = parseLocalDateStr(q.date).getDay();
+              const shouldKeep = nextIsRecurring && nextDays.includes(dow);
+              if (!shouldKeep) {
+                deletedIds.push(q.id);
+                continue;
+              }
+
               const u: RegisteredQuest = {
                 ...q,
                 title: updated.title !== undefined ? updated.title : q.title,
@@ -299,19 +345,59 @@ export const useAppStore = create<AppState>()(
                 promise: updated.promise !== undefined ? updated.promise : q.promise,
                 reward: updated.reward !== undefined ? updated.reward : q.reward,
                 difficulty: updated.difficulty !== undefined ? updated.difficulty : q.difficulty,
-                isEventJudgmentDay: updated.isEventJudgmentDay !== undefined ? updated.isEventJudgmentDay : q.isEventJudgmentDay,
+                recurrenceDays: nextDays,
+                isEventJudgmentDay:
+                  updated.isEventJudgmentDay !== undefined
+                    ? updated.isEventJudgmentDay
+                    : q.isEventJudgmentDay,
                 bonusStars: updated.bonusStars !== undefined ? updated.bonusStars : q.bonusStars,
-                notifyBeforeMinutes: updated.notifyBeforeMinutes !== undefined ? updated.notifyBeforeMinutes : q.notifyBeforeMinutes,
+                notifyBeforeMinutes:
+                  updated.notifyBeforeMinutes !== undefined
+                    ? updated.notifyBeforeMinutes
+                    : q.notifyBeforeMinutes,
               };
               updatedQuests.push(u);
-              return u;
+              newQuests.push(u);
+              continue;
             }
-            return q;
-          });
+
+            newQuests.push(q);
+          }
+
+          // 新たに追加された曜日の今後60日分インスタンスを生成
+          if (nextIsRecurring && nextDays.length > 0) {
+            const start = new Date();
+            for (let i = 0; i <= 60; i++) {
+              const current = new Date(start);
+              current.setDate(start.getDate() + i);
+              if (!nextDays.includes(current.getDay())) continue;
+
+              const dateStr = formatLocalDate(current);
+              const instanceId = `q_instance_${id}_${dateStr}`;
+              const exists = newQuests.some(
+                (q) => q.id === instanceId || (q.parentRecurringId === id && q.date === dateStr)
+              );
+              if (!exists) {
+                const instance: RegisteredQuest = {
+                  ...nextMaster,
+                  id: instanceId,
+                  date: dateStr,
+                  status: 'todo',
+                  isRecurring: false,
+                  parentRecurringId: id,
+                };
+                newQuests.push(instance);
+                updatedQuests.push(instance);
+              }
+            }
+          }
 
           return { quests: newQuests };
         });
 
+        if (deletedIds.length > 0) {
+          syncDeleteQuestsByIds(deletedIds);
+        }
         if (updatedQuests.length > 0) {
           syncSaveQuestsBulk(updatedQuests);
         }

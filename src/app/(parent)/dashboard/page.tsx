@@ -9,7 +9,7 @@ import { type Wish, type RegisteredQuest } from '@/types';
 import { Moon, Star, Bell, Shield, Gift, Sparkles, CheckCircle2, Trash2, Plus, Calendar, Clock, ArrowLeft, MapPin as MapPinIcon, Flame, ChevronDown, ChevronUp, Filter, TrendingUp } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
-import { calculateStreak } from '@/lib/streak';
+import { calculateStreak, isStaleRecurringTodo } from '@/lib/streak';
 
 export default function ParentDashboard() {
   const {
@@ -134,13 +134,16 @@ export default function ParentDashboard() {
   const [questFilter, setQuestFilter] = useState<'upcoming' | 'week' | 'all'>('upcoming');
   const [showAllQuests, setShowAllQuests] = useState(false);
 
-  // 日付順・時間順に並べ替え
-  const sortedQuests = [...quests].sort((a, b) => {
-    if (a.date !== b.date) return a.date.localeCompare(b.date);
-    if (a.time && !b.time) return -1;
-    if (!a.time && b.time) return 1;
-    return 0;
-  });
+  // 日付順・時間順に並べ替え（設定外曜日の不整合な繰り返しtodoを除外）
+  const masterMap = new Map(quests.filter((q) => q.isRecurring).map((q) => [q.id, q]));
+  const sortedQuests = quests
+    .filter((q) => !isStaleRecurringTodo(q, masterMap))
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      if (a.time && !b.time) return -1;
+      if (!a.time && b.time) return 1;
+      return 0;
+    });
 
   // 日付フィルター計算
   const todayStr = getTodayLocalDateStr();
