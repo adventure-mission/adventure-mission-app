@@ -7,6 +7,8 @@ import {
   syncSaveDiary,
   syncUpdateProfile,
   syncDeleteQuest,
+  syncSaveWish,
+  syncDeleteWish,
 } from '@/lib/syncService';
 import { formatLocalDate, getTodayLocalDateStr } from '@/lib/dateUtils';
 
@@ -121,6 +123,8 @@ interface AppState {
   updateQuest: (id: string, updated: Partial<RegisteredQuest>) => void;
   deleteQuest: (id: string, deleteAllRecurring?: boolean) => void;
   addDiary: (diary: Omit<DiaryEntry, 'id'>) => void;
+  toggleDiaryReaction: (diaryId: string, reaction: string) => void;
+  markDiaryReactionsViewed: () => void;
   resetToDefaults: () => void;
 
   // ほしいものリスト操作アクション
@@ -136,7 +140,7 @@ interface AppState {
   awardAllClearBonus: (dateStr: string) => boolean;
 
   // クラウド同期用アクション
-  syncFromRemote: (data: { quests?: RegisteredQuest[]; diaries?: DiaryEntry[]; profile?: any }) => void;
+  syncFromRemote: (data: { quests?: RegisteredQuest[]; wishes?: Wish[]; diaries?: DiaryEntry[]; profile?: any }) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -358,6 +362,38 @@ export const useAppStore = create<AppState>()(
         syncSaveDiary(newEntry);
       },
 
+      toggleDiaryReaction: (diaryId, reaction) => {
+        let updatedEntry: DiaryEntry | null = null;
+        set((state) => ({
+          diaries: state.diaries.map((d) => {
+            if (d.id !== diaryId) return d;
+            const current = d.reactions || [];
+            const exists = current.includes(reaction);
+            const nextReactions = exists
+              ? current.filter((r) => r !== reaction)
+              : [...current, reaction];
+            updatedEntry = {
+              ...d,
+              reactions: nextReactions.length > 0 ? nextReactions : undefined,
+              // 新規追加時は子ども未読にする
+              reactionViewed: exists ? d.reactionViewed : false,
+            };
+            return updatedEntry;
+          })
+        }));
+        if (updatedEntry) {
+          syncSaveDiary(updatedEntry);
+        }
+      },
+
+      markDiaryReactionsViewed: () => set((state) => ({
+        diaries: state.diaries.map((d) =>
+          d.reactions && d.reactions.length > 0 && d.reactionViewed === false
+            ? { ...d, reactionViewed: true }
+            : d
+        )
+      })),
+
       resetToDefaults: () => set({
         quests: initialQuests,
         presetQuests: initialPresets,
@@ -377,36 +413,51 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           wishes: [newWish, ...state.wishes]
         }));
+        syncSaveWish(newWish);
       },
 
-      updateWish: (id, updated) => set((state) => ({
-        wishes: state.wishes.map((w) => (w.id === id ? { ...w, ...updated } : w))
-      })),
-
-      deleteWish: (id) => set((state) => {
-        const target = state.wishes.find((w) => w.id === id);
-        const defaultProfile: Profile = {
-          id: 'child_1',
-          role: 'child',
-          display_name: '礼',
-          total_stars: 12,
-          is_sleep_mode: false,
-          created_at: new Date().toISOString(),
-        };
-        let newProfile = state.profile || defaultProfile;
-        if (target && target.allocated_stars > 0 && target.status !== 'granted') {
-          const newTotal = newProfile.total_stars + target.allocated_stars;
-          newProfile = { ...newProfile, total_stars: newTotal };
-          syncUpdateProfile({ total_stars: newTotal });
+      updateWish: (id, updated) => {
+        let updatedWish: Wish | null = null;
+        set((state) => ({
+          wishes: state.wishes.map((w) => {
+            if (w.id !== id) return w;
+            updatedWish = { ...w, ...updated };
+            return updatedWish;
+          })
+        }));
+        if (updatedWish) {
+          syncSaveWish(updatedWish);
         }
-        return {
-          profile: newProfile,
-          wishes: state.wishes.filter((w) => w.id !== id)
-        };
-      }),
+      },
+
+      deleteWish: (id) => {
+        set((state) => {
+          const target = state.wishes.find((w) => w.id === id);
+          const defaultProfile: Profile = {
+            id: 'child_1',
+            role: 'child',
+            display_name: '礼',
+            total_stars: 12,
+            is_sleep_mode: false,
+            created_at: new Date().toISOString(),
+          };
+          let newProfile = state.profile || defaultProfile;
+          if (target && target.allocated_stars > 0 && target.status !== 'granted') {
+            const newTotal = newProfile.total_stars + target.allocated_stars;
+            newProfile = { ...newProfile, total_stars: newTotal };
+            syncUpdateProfile({ total_stars: newTotal });
+          }
+          return {
+            profile: newProfile,
+            wishes: state.wishes.filter((w) => w.id !== id)
+          };
+        });
+        syncDeleteWish(id);
+      },
 
       allocateStarsToWish: (wishId, amount) => {
         let success = false;
+        let updatedWish: Wish | null = null;
         set((state) => {
           const wish = state.wishes.find((w) => w.id === wishId);
           if (!wish) return {};
@@ -423,9 +474,7 @@ export const useAppStore = create<AppState>()(
           const currentStars = baseProfile.total_stars;
 
           if (amount > 0) {
-            // 手持ち星以上のチャージは不可
             if (currentStars < amount) return {};
-            // 必要星数を超えるチャージは自動で目標値までに制限
             const maxNeeded = Math.max(0, wish.required_stars - wish.allocated_stars);
             const actualAdd = Math.min(amount, maxNeeded);
             if (actualAdd <= 0) return {};
@@ -435,12 +484,12 @@ export const useAppStore = create<AppState>()(
             const newProfile = { ...baseProfile, total_stars: newTotalStars };
             syncUpdateProfile({ total_stars: newTotalStars });
             success = true;
+            updatedWish = { ...wish, allocated_stars: newAllocated };
             return {
               profile: newProfile,
-              wishes: state.wishes.map((w) => (w.id === wishId ? { ...w, allocated_stars: newAllocated } : w))
+              wishes: state.wishes.map((w) => (w.id === wishId ? updatedWish! : w))
             };
           } else if (amount < 0) {
-            // 貯金されている星以上は戻せない
             const refundAmount = Math.min(wish.allocated_stars, Math.abs(amount));
             if (refundAmount <= 0) return {};
             const newAllocated = wish.allocated_stars - refundAmount;
@@ -448,27 +497,61 @@ export const useAppStore = create<AppState>()(
             const newProfile = { ...baseProfile, total_stars: newTotalStars };
             syncUpdateProfile({ total_stars: newTotalStars });
             success = true;
+            updatedWish = { ...wish, allocated_stars: newAllocated };
             return {
               profile: newProfile,
-              wishes: state.wishes.map((w) => (w.id === wishId ? { ...w, allocated_stars: newAllocated } : w))
+              wishes: state.wishes.map((w) => (w.id === wishId ? updatedWish! : w))
             };
           }
           return {};
         });
+        if (updatedWish) {
+          syncSaveWish(updatedWish);
+        }
         return success;
       },
 
-      requestWishGrant: (wishId) => set((state) => ({
-        wishes: state.wishes.map((w) => (w.id === wishId ? { ...w, status: 'ready_to_grant' } : w))
-      })),
+      requestWishGrant: (wishId) => {
+        let updatedWish: Wish | null = null;
+        set((state) => ({
+          wishes: state.wishes.map((w) => {
+            if (w.id !== wishId) return w;
+            updatedWish = { ...w, status: 'ready_to_grant' };
+            return updatedWish;
+          })
+        }));
+        if (updatedWish) {
+          syncSaveWish(updatedWish);
+        }
+      },
 
-      reviewWishStars: (wishId, finalStars) => set((state) => ({
-        wishes: state.wishes.map((w) => (w.id === wishId ? { ...w, required_stars: finalStars, status: 'saving' } : w))
-      })),
+      reviewWishStars: (wishId, finalStars) => {
+        let updatedWish: Wish | null = null;
+        set((state) => ({
+          wishes: state.wishes.map((w) => {
+            if (w.id !== wishId) return w;
+            updatedWish = { ...w, required_stars: finalStars, status: 'saving' };
+            return updatedWish;
+          })
+        }));
+        if (updatedWish) {
+          syncSaveWish(updatedWish);
+        }
+      },
 
-      grantWish: (wishId) => set((state) => ({
-        wishes: state.wishes.map((w) => (w.id === wishId ? { ...w, status: 'granted', granted_at: new Date().toISOString() } : w))
-      })),
+      grantWish: (wishId) => {
+        let updatedWish: Wish | null = null;
+        set((state) => ({
+          wishes: state.wishes.map((w) => {
+            if (w.id !== wishId) return w;
+            updatedWish = { ...w, status: 'granted', granted_at: new Date().toISOString() };
+            return updatedWish;
+          })
+        }));
+        if (updatedWish) {
+          syncSaveWish(updatedWish);
+        }
+      },
 
       awardAllClearBonus: (dateStr) => {
         let awarded = false;
@@ -501,7 +584,7 @@ export const useAppStore = create<AppState>()(
         return awarded;
       },
 
-      syncFromRemote: ({ quests, diaries, profile }) => set((state) => {
+      syncFromRemote: ({ quests, wishes, diaries, profile }) => set((state) => {
         const updates: Partial<AppState> = {};
         if (quests !== undefined) {
           const existingMap = new Map(state.quests.map((q) => [q.id, q]));
@@ -516,8 +599,29 @@ export const useAppStore = create<AppState>()(
             };
           });
         }
+        if (wishes !== undefined) {
+          updates.wishes = wishes;
+        }
         if (diaries !== undefined) {
-          updates.diaries = diaries;
+          const existingDiariesMap = new Map(state.diaries.map((d) => [d.id, d]));
+          updates.diaries = diaries.map((d) => {
+            const local = existingDiariesMap.get(d.id);
+            if (!local) {
+              // 他端末から来た新規日記に既に親リアクションがあれば未読扱い
+              return d.reactions && d.reactions.length > 0 ? { ...d, reactionViewed: false } : d;
+            }
+            const localLen = local.reactions?.length ?? 0;
+            const remoteLen = d.reactions?.length ?? 0;
+            const hasNewReaction = remoteLen > localLen;
+            return {
+              ...d,
+              location: local.location ?? d.location,
+              people: local.people ?? d.people,
+              event: local.event ?? d.event,
+              feeling: local.feeling ?? d.feeling,
+              reactionViewed: hasNewReaction ? false : local.reactionViewed,
+            };
+          });
         }
         if (profile) {
           updates.isSleepMode = profile.is_sleep_mode ?? state.isSleepMode;

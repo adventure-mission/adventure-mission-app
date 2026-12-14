@@ -33,7 +33,7 @@ const FEELING_OPTIONS = [
 
 export default function DiaryPage() {
   const router = useRouter();
-  const { addDiary, diaries } = useAppStore();
+  const { addDiary, diaries, markDiaryReactionsViewed } = useAppStore();
 
   // 0. 日付（「今日」「昨日」または任意の日付）
   const [diaryDate, setDiaryDate] = useState<string>(() => getTodayLocalDateStr());
@@ -55,11 +55,12 @@ export default function DiaryPage() {
   const [feelingChoice, setFeelingChoice] = useState<string>('楽しかった');
   const [customFeeling, setCustomFeeling] = useState<string>('');
 
-  // Hydration対策
+  // Hydration対策＋親リアクション既読化
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
-  }, []);
+    markDiaryReactionsViewed();
+  }, [markDiaryReactionsViewed]);
 
   // 確定値の解決
   const resolvedLocation = locationChoice === 'その他' ? (customLocation.trim() || 'その他') : locationChoice;

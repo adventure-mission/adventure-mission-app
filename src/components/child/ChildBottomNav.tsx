@@ -13,8 +13,12 @@ import { useAppStore } from '@/store/useAppStore';
 export default function ChildBottomNav() {
   const pathname = usePathname();
   const wishes = useAppStore((s) => s.wishes);
+  const diaries = useAppStore((s) => s.diaries);
   const readyWishCount = wishes.filter(
     (w) => w.status === 'saving' && w.allocated_stars >= w.required_stars
+  ).length;
+  const unreadDiaryReactionCount = diaries.filter(
+    (d) => d.reactions && d.reactions.length > 0 && d.reactionViewed === false
   ).length;
 
   const navItems = [
@@ -40,7 +44,7 @@ export default function ChildBottomNav() {
       icon: BookOpen,
       activeColor: 'text-amber-600',
       activeBg: 'bg-amber-50',
-      badge: 0,
+      badge: unreadDiaryReactionCount,
     },
     {
       href: '/quest/new',

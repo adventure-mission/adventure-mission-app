@@ -157,4 +157,6 @@ export interface DiaryEntry {
   event?: string;     // 何があった
   feeling?: string;   // どんな気持ちになった
   emotion: 'happy' | 'good' | 'sad' | 'angry' | 'tired'; // 😆🙂😢😡🥱
+  reactions?: string[];     // 親からのリアクション (例: ['💮 花丸', '👍 いいね！'])
+  reactionViewed?: boolean; // 子どもがリアクションを確認したかどうか
 }

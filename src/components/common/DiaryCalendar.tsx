@@ -3,6 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { DiaryEntry } from '@/types';
 import { formatLocalDate, getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
+import { useAppStore } from '@/store/useAppStore';
+import confetti from 'canvas-confetti';
 import {
   ChevronLeft,
   ChevronRight,
@@ -41,8 +43,8 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
     return todayStr;
   }, [diaries, todayStr]);
 
+  const toggleDiaryReaction = useAppStore((s) => s.toggleDiaryReaction);
   const [selectedDate, setSelectedDate] = useState<string>(initialDate);
-  const [feedbackMap, setFeedbackMap] = useState<Record<string, string>>({});
 
   // 表示中の年月
   const [currentMonth, setCurrentMonth] = useState<Date>(() => {
@@ -217,9 +219,11 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
         {/* 日付セルグリッド */}
         <div className="grid grid-cols-7 gap-1">
           {calendarCells.map((cell) => {
-            const hasDiary = Boolean(diariesByDate[cell.dateStr]?.length);
+            const cellDiaries = diariesByDate[cell.dateStr] || [];
+            const hasDiary = cellDiaries.length > 0;
+            const hasReaction = cellDiaries.some((d) => d.reactions && d.reactions.length > 0);
             const isSelected = cell.dateStr === selectedDate;
-            const primaryDiary = diariesByDate[cell.dateStr]?.[0];
+            const primaryDiary = cellDiaries[0];
             const emo = primaryDiary ? EMOTIONS[primaryDiary.emotion] || EMOTIONS.good : null;
 
             return (
@@ -237,6 +241,14 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
                     : 'opacity-35 hover:opacity-60'
                 }`}
               >
+                {hasReaction && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 text-[10px] leading-none drop-shadow-xs"
+                    title="おうちの人からスタンプあり"
+                  >
+                    💮
+                  </span>
+                )}
                 {/* 日付番号と今日バッジ */}
                 <div className="flex items-center gap-0.5">
                   <span
@@ -365,32 +377,55 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
                     </div>
                   )}
 
+                  {/* 親から届いたスタンプ表示（親子共通） */}
+                  {diary.reactions && diary.reactions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200/80 px-3 py-2 rounded-xl">
+                      <span className="text-[11px] font-black text-rose-700">💌 おうちの人から:</span>
+                      {diary.reactions.map((r) => (
+                        <span
+                          key={r}
+                          className="text-xs font-black bg-white text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full shadow-xs"
+                        >
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {/* 親からのスタンプやフィードバック (親画面表示時) */}
                   {isParentView && (
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-amber-100/60 print:hidden">
-                      {feedbackMap[diary.id] && (
-                        <span className="text-[11px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full mr-auto">
-                          {feedbackMap[diary.id]}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFeedbackMap((prev) => ({ ...prev, [diary.id]: '💮 花丸を贈りました！' }))
-                        }
-                        className="text-xs font-bold text-quest-mission bg-quest-mission-bg px-3.5 py-1.5 rounded-full hover:bg-blue-100 active:scale-95 transition-all shadow-xs"
-                      >
-                        花丸を贈る 💮
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFeedbackMap((prev) => ({ ...prev, [diary.id]: '👍 いいね！を贈りました' }))
-                        }
-                        className="text-xs font-bold text-quest-routine bg-quest-routine-bg px-3.5 py-1.5 rounded-full hover:bg-green-100 active:scale-95 transition-all shadow-xs"
-                      >
-                        いいね！ 👍
-                      </button>
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-amber-100/60 print:hidden">
+                      {(['💮 花丸', '👍 いいね！'] as const).map((reaction) => {
+                        const isActive = diary.reactions?.includes(reaction) ?? false;
+                        return (
+                          <button
+                            key={reaction}
+                            type="button"
+                            onClick={() => {
+                              toggleDiaryReaction(diary.id, reaction);
+                              if (!isActive) {
+                                confetti({
+                                  particleCount: 45,
+                                  spread: 55,
+                                  origin: { y: 0.7 },
+                                  colors: ['#FF6B6B', '#FFCE54', '#48CFAD'],
+                                });
+                              }
+                            }}
+                            className={`text-xs font-bold px-3.5 py-1.5 rounded-full active:scale-95 transition-all shadow-xs border ${
+                              isActive
+                                ? reaction.includes('花丸')
+                                  ? 'bg-rose-500 text-white border-rose-600'
+                                  : 'bg-quest-mission text-white border-blue-600'
+                                : reaction.includes('花丸')
+                                ? 'text-rose-600 bg-rose-50 border-rose-200 hover:bg-rose-100'
+                                : 'text-quest-mission bg-quest-mission-bg border-blue-200 hover:bg-blue-100'
+                            }`}
+                          >
+                            {isActive ? `${reaction} ✓` : reaction.includes('花丸') ? '花丸を贈る 💮' : 'いいね！ 👍'}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

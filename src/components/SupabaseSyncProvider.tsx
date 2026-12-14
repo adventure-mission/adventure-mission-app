@@ -3,11 +3,21 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAppStore, initialQuests } from '@/store/useAppStore';
-import { fetchAllSharedData, syncSaveQuestsBulk, rowToQuest, rowToDiary } from '@/lib/syncService';
+import {
+  fetchAllSharedData,
+  syncSaveQuestsBulk,
+  syncSaveWishesBulk,
+  isWishRow,
+  rowToQuest,
+  rowToWish,
+  rowToDiary,
+} from '@/lib/syncService';
+import { type Wish } from '@/types';
 
 export default function SupabaseSyncProvider({ children }: { children: React.ReactNode }) {
   const syncFromRemote = useAppStore((state) => state.syncFromRemote);
   const isInitializedRef = useRef(false);
+  const wishesReadyRef = useRef(false);
 
   useEffect(() => {
     if (isInitializedRef.current) return;
@@ -19,15 +29,24 @@ export default function SupabaseSyncProvider({ children }: { children: React.Rea
         const data = await fetchAllSharedData();
         if (data) {
           if (data.quests.length === 0) {
-            // クラウドにまだデータがない初回は、ローカルの初期予定をクラウドへ投入
             await syncSaveQuestsBulk(initialQuests);
-          } else {
-            syncFromRemote({
-              quests: data.quests,
-              diaries: data.diaries,
-              profile: data.profile,
-            });
           }
+
+          // クラウドにほしいものデータがまだ無い初回は、端末内の既存データ（補填済みの星数等）をクラウドへアップロード
+          if (data.wishes.length === 0) {
+            const localWishes = useAppStore.getState().wishes;
+            if (localWishes.length > 0) {
+              await syncSaveWishesBulk(localWishes);
+            }
+          }
+          wishesReadyRef.current = true;
+
+          syncFromRemote({
+            ...(data.quests.length > 0 ? { quests: data.quests } : {}),
+            ...(data.wishes.length > 0 ? { wishes: data.wishes } : {}),
+            diaries: data.diaries,
+            profile: data.profile,
+          });
         }
       } catch (err) {
         console.error('Supabase initial sync error:', err);
@@ -46,10 +65,20 @@ export default function SupabaseSyncProvider({ children }: { children: React.Rea
           try {
             const { data } = await supabase.from('shared_quests').select('*');
             if (data) {
-              syncFromRemote({ quests: data.map(rowToQuest) });
+              const quests = data.filter((r) => !isWishRow(r)).map(rowToQuest);
+              const wishes = data
+                .filter((r) => isWishRow(r))
+                .map(rowToWish)
+                .filter((w): w is Wish => w !== null)
+                .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+
+              syncFromRemote({
+                quests,
+                ...(wishesReadyRef.current || wishes.length > 0 ? { wishes } : {}),
+              });
             }
           } catch (e) {
-            console.error('Realtime quests fetch error:', e);
+            console.error('Realtime quests/wishes fetch error:', e);
           }
         }
       )
