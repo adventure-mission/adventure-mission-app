@@ -231,7 +231,7 @@ function QuestForm() {
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-24 select-none">
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center gap-4 z-10 shadow-sm">
+      <header className="bg-white border-b border-gray-100 px-6 pb-4 ios-safe-header flex items-center gap-4 z-10 shadow-sm">
         <button onClick={() => router.push(backUrl)} className="text-text-muted hover:text-text-main">
           <ArrowLeft className="w-6 h-6" />
         </button>

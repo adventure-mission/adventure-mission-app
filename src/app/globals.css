@@ -66,3 +66,26 @@
   animation: rainbow-glow 3s infinite linear;
   border-width: 3px;
 }
+
+/* iOS Safari / PWA 上部・下部のセーフエリア＆ぼかしゾーン回避 */
+.ios-safe-top {
+  padding-top: 10px;
+}
+.ios-safe-header {
+  padding-top: 16px;
+}
+.ios-safe-bottom {
+  padding-bottom: 6px;
+}
+
+@supports (-webkit-touch-callout: none) {
+  .ios-safe-top {
+    padding-top: calc(max(env(safe-area-inset-top), 28px) + 10px);
+  }
+  .ios-safe-header {
+    padding-top: calc(max(env(safe-area-inset-top), 28px) + 14px);
+  }
+  .ios-safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 8px);
+  }
+}

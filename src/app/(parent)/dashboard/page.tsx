@@ -165,7 +165,7 @@ export default function ParentDashboard() {
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-16 select-none">
       {/* 親ヘッダー */}
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between z-10 shadow-sm">
+      <header className="bg-white border-b border-gray-100 px-6 pb-4 ios-safe-header flex items-center justify-between z-10 shadow-sm">
         <div className="flex items-center gap-3">
           <Link
             href="/route"

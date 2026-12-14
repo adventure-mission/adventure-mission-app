@@ -335,11 +335,11 @@ export default function RoutePage() {
   if (!mounted) return null;
 
   return (
-    <div className="flex-1 flex flex-col h-screen overflow-hidden bg-background-light relative">
+    <div className="flex-1 flex flex-col h-[100dvh] overflow-hidden bg-background-light relative">
       {/* 上部ヘッダー（情報過多を減らし見やすく整理） */}
-      <header className="bg-white border-b border-gray-100 z-20 shadow-xs">
+      <header className="bg-white border-b border-gray-100 z-20 shadow-xs ios-safe-top">
         {/* 1行目: プロフィール + ストリーク + 保護者/グラフ */}
-        <div className="px-3.5 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+        <div className="px-3.5 pb-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-500 flex items-center justify-center font-black text-white text-sm shadow-xs flex-shrink-0">
               {profile?.display_name?.[0] || '礼'}
@@ -347,7 +347,7 @@ export default function RoutePage() {
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h1 className="text-xs font-black text-text-main leading-tight truncate">
-                  {profile?.display_name || '礼'}の冒険マップ
+                  {profile?.display_name || '礼'}の予定
                 </h1>
                 {isOffline && (
                   <span className="flex items-center text-[9px] text-orange-600 font-bold bg-orange-50 px-1.5 py-0.2 rounded-full border border-orange-200">

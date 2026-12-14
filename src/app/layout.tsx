@@ -19,6 +19,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
+  viewportFit: "cover",
 };
 
 
@@ -33,9 +34,9 @@ export default function RootLayout({
         <link rel="icon" href="/favicon.ico" />
         <link rel="apple-touch-icon" href="/icons/icon-192.png" />
       </head>
-      <body className="antialiased min-h-screen bg-background-light text-text-main">
+      <body className="antialiased min-h-[100dvh] bg-background-light text-text-main">
         <SupabaseSyncProvider>
-          <main className="max-w-md mx-auto min-h-screen shadow-lg bg-white relative flex flex-col">
+          <main className="max-w-md mx-auto min-h-[100dvh] shadow-lg bg-white relative flex flex-col">
             {children}
           </main>
         </SupabaseSyncProvider>

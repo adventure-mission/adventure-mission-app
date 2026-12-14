@@ -59,7 +59,7 @@ export default function ChildBottomNav() {
   return (
     <nav
       aria-label="メインナビゲーション"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-gray-200/80 px-2 py-1.5 z-30 shadow-[0_-4px_16px_rgba(0,0,0,0.04)]"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-gray-200/80 px-2 pt-1.5 ios-safe-bottom z-30 shadow-[0_-4px_16px_rgba(0,0,0,0.04)]"
     >
       <div className="grid grid-cols-4 gap-1">
         {navItems.map((item) => {

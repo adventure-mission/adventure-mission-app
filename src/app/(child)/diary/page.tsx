@@ -154,7 +154,7 @@ export default function DiaryPage() {
       )}
 
       {/* ヘッダー */}
-      <header className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-20 shadow-xs">
+      <header className="bg-white border-b border-gray-100 px-6 pb-4 ios-safe-header flex items-center justify-between sticky top-0 z-20 shadow-xs">
         <div className="flex items-center gap-3">
           <button
             onClick={() => router.push('/route')}
