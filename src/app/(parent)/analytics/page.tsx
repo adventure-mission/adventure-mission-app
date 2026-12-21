@@ -3,16 +3,17 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
-import { ArrowLeft, TrendingUp, BookOpen, Star, Sparkles, Smile, Printer, ShieldAlert, Flame } from 'lucide-react';
-import { calculateStreak } from '@/lib/streak';
+import { ArrowLeft, TrendingUp, BookOpen, Star, Smile, Printer, Flame } from 'lucide-react';
+import { calculateStreak, isStaleRecurringTodo } from '@/lib/streak';
 import DiaryCalendar from '@/components/common/DiaryCalendar';
-import { formatLocalDate } from '@/lib/dateUtils';
+import { formatLocalDate, parseLocalDateStr } from '@/lib/dateUtils';
 
 export default function AnalyticsPage() {
   const router = useRouter();
   const { quests, diaries } = useAppStore();
   const [mounted, setMounted] = useState(false);
   const [timeRange, setTimeRange] = useState<'1week' | '1month' | '3months'>('1month');
+  const [selectedBarDate, setSelectedBarDate] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -45,6 +46,8 @@ export default function AnalyticsPage() {
     happy: '😆', good: '🙂', sad: '😢', tired: '🥱', angry: '😡'
   };
 
+  const masterMap = new Map(quests.filter((q) => q.isRecurring).map((q) => [q.id, q]));
+
   // 日ごとのデータ集計
   const dailyData = pastDays.map((dateStr, idx) => {
     const parts = dateStr.split('-');
@@ -56,10 +59,21 @@ export default function AnalyticsPage() {
     const prevMonth = prevDateStr ? parseInt(prevDateStr.split('-')[1], 10) : null;
     const isMonthStart = prevMonth !== null && prevMonth !== month;
 
-    const dayQuests = quests.filter((q) => q.date === dateStr && q.status === 'completed');
-    const starCount = dayQuests.reduce((sum, q) => {
-      return sum + q.difficulty + (q.isEventJudgmentDay ? (q.bonusStars ?? 5) : 0);
-    }, 0);
+    // その日の有効な予定全体（繰り返しマスター・お休み・不整合なtodoを除く）
+    const dayScheduledQuests = quests.filter(
+      (q) =>
+        q.date === dateStr &&
+        !q.isRecurring &&
+        q.status !== 'skipped' &&
+        !isStaleRecurringTodo(q, masterMap)
+    );
+
+    const calcStars = (list: typeof dayScheduledQuests) =>
+      list.reduce((sum, q) => sum + q.difficulty + (q.isEventJudgmentDay ? (q.bonusStars ?? 5) : 0), 0);
+
+    const possibleStars = calcStars(dayScheduledQuests);
+    const starCount = calcStars(dayScheduledQuests.filter((q) => q.status === 'completed'));
+    const achievementRate = possibleStars > 0 ? Math.min(100, Math.round((starCount / possibleStars) * 100)) : 0;
 
     const dayDiary = diaries.find((d) => d.date === dateStr);
     const emotionScore = dayDiary ? (emotionScores[dayDiary.emotion] ?? 4) : 4;
@@ -68,9 +82,8 @@ export default function AnalyticsPage() {
     // 1週間の場合は「曜日付き」、それ以外は「日のみ」
     let axisLabel = `${day}`;
     if (timeRange === '1week') {
-      const year = parseInt(parts[0], 10);
       const dayNames = ['日', '月', '火', '水', '木', '金', '土'];
-      const dayName = dayNames[new Date(year, month - 1, day).getDay()];
+      const dayName = dayNames[parseLocalDateStr(dateStr).getDay()];
       axisLabel = `${month}/${day}(${dayName})`;
     }
 
@@ -82,13 +95,22 @@ export default function AnalyticsPage() {
       isMonthStart,
       monthLabel: `${month}月`,
       starCount,
+      possibleStars,
+      achievementRate,
       emotionScore,
       emotionEmoji,
     };
   });
 
-  const maxStars = Math.max(...dailyData.map((d) => d.starCount), 1);
+  const maxStars = Math.max(...dailyData.map((d) => Math.max(d.possibleStars, d.starCount)), 1);
   const totalStarsInRange = dailyData.reduce((sum, d) => sum + d.starCount, 0);
+  const totalPossibleStarsInRange = dailyData.reduce((sum, d) => sum + d.possibleStars, 0);
+  const rangeAchievementRate =
+    totalPossibleStarsInRange > 0
+      ? Math.min(100, Math.round((totalStarsInRange / totalPossibleStarsInRange) * 100))
+      : 0;
+  const selectedBarItem =
+    dailyData.find((d) => d.dateStr === selectedBarDate) || dailyData[dailyData.length - 1];
   const streakInfo = calculateStreak(quests);
 
   const rangeLabel = timeRange === '1week' ? '1週間' : timeRange === '1month' ? '1か月' : '3か月';
@@ -220,7 +242,7 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        {/* 1. 棒グラフ（日付別・星の数） */}
+        {/* 1. 棒グラフ（日付別・予定全星数に対する達成度） */}
         <section className="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="text-sm font-bold text-text-muted flex items-center gap-1.5">
@@ -231,31 +253,86 @@ export default function AnalyticsPage() {
               {monthRangeText}
             </span>
           </div>
-          {timeRange === '3months' && (
-            <p className="text-[10px] text-gray-400 font-semibold -mt-1">👉 横スクロールで全90日を確認できます</p>
-          )}
+
+          {/* 凡例 */}
+          <div className="flex items-center justify-between flex-wrap gap-2 text-[10px] font-bold text-gray-500">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-amber-400 inline-block" />
+                集めた星
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-gray-200 border border-gray-300/70 inline-block" />
+                全クリア時の満タン
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-gradient-to-t from-amber-500 to-yellow-300 inline-block" />
+                100%達成
+              </span>
+            </div>
+            {timeRange === '3months' && (
+              <span className="text-gray-400">👉 横スクロール可</span>
+            )}
+          </div>
 
           <div className="overflow-x-auto no-scrollbar pb-1">
             <div className={timeRange === '3months' ? 'min-w-max px-1' : 'w-full'}>
               {/* 棒エリア */}
-              <div className={`h-36 flex items-end ${barGap} pt-4 border-b border-gray-100`}>
+              <div className={`h-40 flex items-end ${barGap} pt-5 border-b border-gray-100`}>
                 {dailyData.map((data, idx) => {
-                  const heightPercent = (data.starCount / maxStars) * 85;
+                  const trackPercent =
+                    data.possibleStars > 0 ? Math.max((data.possibleStars / maxStars) * 100, 8) : 0;
+                  const fillInsidePercent =
+                    data.possibleStars > 0
+                      ? Math.min(100, Math.round((data.starCount / data.possibleStars) * 100))
+                      : 0;
+                  const isFullClear = data.possibleStars > 0 && data.starCount >= data.possibleStars;
+                  const isSelected = selectedBarItem?.dateStr === data.dateStr;
+
                   return (
-                    <div key={`bar-${idx}`} className={`flex flex-col items-center h-full justify-end ${barWidth}`}>
-                      {timeRange === '1week' && (
-                        <span className="text-[9px] font-black text-yellow-600 mb-0.5 leading-none">
-                          {data.starCount > 0 ? `${data.starCount}★` : ''}
+                    <button
+                      type="button"
+                      key={`bar-${idx}`}
+                      onClick={() => setSelectedBarDate(data.dateStr)}
+                      className={`flex flex-col items-center h-full justify-end ${barWidth} group focus:outline-none`}
+                      title={`${data.month}/${data.day}: ★${data.starCount} / ★${data.possibleStars} (${data.achievementRate}%)`}
+                    >
+                      {timeRange === '1week' && data.possibleStars > 0 && (
+                        <span
+                          className={`text-[9px] font-black mb-0.5 leading-none whitespace-nowrap ${
+                            isFullClear ? 'text-amber-600' : 'text-gray-500'
+                          }`}
+                        >
+                          {isFullClear ? '👑' : ''}
+                          {data.starCount}/{data.possibleStars}
                         </span>
                       )}
-                      <div
-                        className="w-full rounded-t transition-all duration-500"
-                        style={{
-                          height: `${Math.max(heightPercent, data.starCount > 0 ? 4 : 0)}%`,
-                          backgroundColor: data.starCount >= 5 ? '#FFCE54' : '#FFE8A3'
-                        }}
-                      />
-                    </div>
+
+                      {/* 全て集めた場合の枠（グレー背景）＋ 実際に獲得した星（黄色・金色） */}
+                      {data.possibleStars > 0 ? (
+                        <div
+                          className={`w-full rounded-t-md bg-gray-100 border border-gray-200/90 relative overflow-hidden flex items-end transition-all ${
+                            isSelected ? 'ring-2 ring-quest-mission/60' : ''
+                          }`}
+                          style={{ height: `${trackPercent}%` }}
+                        >
+                          <div
+                            className={`w-full transition-all duration-500 ${
+                              isFullClear
+                                ? 'bg-gradient-to-t from-amber-500 via-yellow-400 to-yellow-300'
+                                : 'bg-gradient-to-t from-amber-400 to-yellow-300'
+                            }`}
+                            style={{
+                              height: `${
+                                fillInsidePercent > 0 ? Math.max(fillInsidePercent, 6) : 0
+                              }%`,
+                            }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-full h-[2px] bg-gray-200/60 rounded-full" />
+                      )}
+                    </button>
                   );
                 })}
               </div>
@@ -285,11 +362,28 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
+          {/* 選択日の達成詳細チップ（棒タップで確認可能） */}
+          {selectedBarItem && (
+            <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl px-3 py-2 flex items-center justify-between text-[11px] font-bold">
+              <span className="text-gray-700">
+                📅 {selectedBarItem.month}/{selectedBarItem.day} の達成:
+              </span>
+              {selectedBarItem.possibleStars > 0 ? (
+                <span className="text-amber-800 font-black">
+                  ★{selectedBarItem.starCount} / ★{selectedBarItem.possibleStars}（{selectedBarItem.achievementRate}%）
+                  {selectedBarItem.starCount >= selectedBarItem.possibleStars ? ' 👑' : ''}
+                </span>
+              ) : (
+                <span className="text-gray-400">予定なし</span>
+              )}
+            </div>
+          )}
+
           <div className="flex justify-between items-center text-xs text-text-muted font-bold">
             <span>{rangeLabel}の合計星獲得数:</span>
             <span className="text-sm text-yellow-600 font-black flex items-center gap-1">
               <Star className="w-4 h-4 fill-yellow-400 text-yellow-500" />
-              {totalStarsInRange} 個
+              {totalStarsInRange} / {totalPossibleStarsInRange} 個 ({rangeAchievementRate}%)
             </span>
           </div>
         </section>
