@@ -2,7 +2,8 @@ import { supabase } from './supabase';
 import { RegisteredQuest, DiaryEntry, Wish } from '@/types';
 
 export const WISH_SYNC_MARKER = '__WISH_SYNC__';
-const REACTIONS_TAG_REGEX = /\n?\[\[reactions:([^\]]*)\]\]\s*$/;
+const REACTIONS_TAG_REGEX = /\n?\[\[reactions:([^\]]*)\]\]/g;
+const META_TAG_REGEX = /\n?\[\[meta:([^\n]*?)\]\]/g;
 
 export const isWishRow = (row: any): boolean => {
   return Boolean(row && row.promise === WISH_SYNC_MARKER);
@@ -89,42 +90,93 @@ export const rowToWish = (row: any): Wish | null => {
   }
 };
 
-export const serializeDiaryContent = (content: string, reactions?: string[]): string => {
-  const cleanContent = content.replace(REACTIONS_TAG_REGEX, '').trimEnd();
+export const serializeDiaryContent = (
+  content: string,
+  reactions?: string[],
+  meta?: { location?: string; people?: string; feeling?: string }
+): string => {
+  let cleanContent = content
+    .replace(REACTIONS_TAG_REGEX, '')
+    .replace(META_TAG_REGEX, '')
+    .trimEnd();
+
+  const metaObj: Record<string, string> = {};
+  if (meta?.location) metaObj.location = meta.location;
+  if (meta?.people) metaObj.people = meta.people;
+  if (meta?.feeling) metaObj.feeling = meta.feeling;
+
+  if (Object.keys(metaObj).length > 0) {
+    cleanContent += `\n[[meta:${JSON.stringify(metaObj)}]]`;
+  }
   if (reactions && reactions.length > 0) {
-    return `${cleanContent}\n[[reactions:${reactions.join('|')}]]`;
+    cleanContent += `\n[[reactions:${reactions.join('|')}]]`;
   }
   return cleanContent;
 };
 
-export const parseDiaryContent = (rawContent: string): { content: string; reactions: string[] } => {
-  const safeRaw = rawContent || '';
-  const match = safeRaw.match(REACTIONS_TAG_REGEX);
-  if (!match) {
-    return { content: safeRaw, reactions: [] };
+export const parseDiaryContent = (rawContent: string): {
+  content: string;
+  reactions: string[];
+  location?: string;
+  people?: string;
+  feeling?: string;
+} => {
+  let text = rawContent || '';
+  let reactions: string[] = [];
+  let location: string | undefined;
+  let people: string | undefined;
+  let feeling: string | undefined;
+
+  const reactionMatches = Array.from(text.matchAll(REACTIONS_TAG_REGEX));
+  if (reactionMatches.length > 0) {
+    const last = reactionMatches[reactionMatches.length - 1];
+    reactions = last[1]
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    text = text.replace(REACTIONS_TAG_REGEX, '');
   }
-  const reactions = match[1]
-    .split('|')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const content = safeRaw.replace(REACTIONS_TAG_REGEX, '').trimEnd();
-  return { content, reactions };
+
+  const metaMatches = Array.from(text.matchAll(META_TAG_REGEX));
+  if (metaMatches.length > 0) {
+    const last = metaMatches[metaMatches.length - 1];
+    try {
+      const parsed = JSON.parse(last[1]);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.location === 'string') location = parsed.location;
+        if (typeof parsed.people === 'string') people = parsed.people;
+        if (typeof parsed.feeling === 'string') feeling = parsed.feeling;
+      }
+    } catch {
+      // ignore malformed meta tag
+    }
+    text = text.replace(META_TAG_REGEX, '');
+  }
+
+  return { content: text.trimEnd(), reactions, location, people, feeling };
 };
 
 export const diaryToRow = (d: DiaryEntry) => ({
   id: d.id,
   date: d.date,
-  content: serializeDiaryContent(d.content, d.reactions),
+  content: serializeDiaryContent(d.content, d.reactions, {
+    location: d.location,
+    people: d.people,
+    feeling: d.feeling,
+  }),
   emotion: d.emotion,
 });
 
 export const rowToDiary = (row: any): DiaryEntry => {
-  const { content, reactions } = parseDiaryContent(row.content);
+  const { content, reactions, location, people, feeling } = parseDiaryContent(row.content);
   return {
     id: row.id,
     date: row.date,
     content,
     emotion: row.emotion,
+    ...(location ? { location } : {}),
+    ...(people ? { people } : {}),
+    ...(feeling ? { feeling } : {}),
     reactions: reactions.length > 0 ? reactions : undefined,
   };
 };

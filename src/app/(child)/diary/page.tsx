@@ -17,6 +17,7 @@ const LOCATION_OPTIONS = [
 ];
 
 const PEOPLE_OPTIONS = [
+  { id: 'ひとり', label: 'ひとり', emoji: '👤' },
   { id: '家族', label: '家族', emoji: '👨‍👩‍👧' },
   { id: '友達', label: '友達', emoji: '👦' },
   { id: 'その他', label: 'その他', emoji: '✏️' },
@@ -107,17 +108,15 @@ export default function DiaryPage() {
 
     const targetDateStr = diaryDate || getTodayLocalDateStr();
     const emotion = getEmotionType();
+    const trimmedEvent = eventText.trim();
 
-    // 自然な文章としての日記本文
-    const sentenceContent = `${resolvedLocation}で、${resolvedPeople}と、${eventText.trim()}。（気持ち: ${resolvedFeeling}）`;
-
-    // Zustandストアに日記を保存
+    // 「何があった？」に入力した文章をそのまま本文として保存（場所・だれと・気持ちはタグとして保存）
     addDiary({
       date: targetDateStr,
-      content: sentenceContent,
+      content: trimmedEvent,
       location: resolvedLocation,
       people: resolvedPeople,
-      event: eventText.trim(),
+      event: trimmedEvent,
       feeling: resolvedFeeling,
       emotion,
     });
@@ -259,7 +258,7 @@ export default function DiaryPage() {
             <span>だれと？</span>
           </label>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-2">
             {PEOPLE_OPTIONS.map((p) => {
               const isSelected = peopleChoice === p.id;
               return (
@@ -355,15 +354,24 @@ export default function DiaryPage() {
         <div className="bg-gradient-to-r from-amber-50 via-yellow-50 to-orange-50 rounded-3xl p-4 border border-amber-200/90 shadow-xs space-y-2">
           <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-900">
             <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-            <span>今日の日記プレビュー</span>
+            <span>保存される日記プレビュー</span>
           </div>
 
-          <p className="text-xs font-bold text-gray-800 leading-relaxed bg-white/80 p-3 rounded-2xl border border-amber-100">
-            {resolvedLocation}で、{resolvedPeople}と、{eventText.trim() || '（何があったかを書こう！）'}。
-            <span className="block mt-1 text-amber-800 font-extrabold">
-              気持ち: {resolvedFeeling} ✨
-            </span>
+          <p className="text-xs font-bold text-gray-800 leading-relaxed bg-white/80 p-3 rounded-2xl border border-amber-100 select-text">
+            {eventText.trim() || '（「何があった？」に入力した文章がそのまま保存されます）'}
           </p>
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+              📍 {resolvedLocation}
+            </span>
+            <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+              👥 {resolvedPeople}
+            </span>
+            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+              ❤️ {resolvedFeeling}
+            </span>
+          </div>
         </div>
 
         {/* 自己肯定感メッセージ */}
