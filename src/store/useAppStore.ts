@@ -17,6 +17,75 @@ import { isStaleRecurringTodo } from '@/lib/streak';
 // 初期状態のための日付文字列取得 (ローカル時間・JST基準)
 const getTodayStr = (offset = 0) => getTodayLocalDateStr(offset);
 
+// 繰り返し予定の先読み生成日数（14日先まで生成し、DB肥大化を防止）
+export const RECURRING_LOOKAHEAD_DAYS = 14;
+
+const buildMissingRecurringInstances = (
+  master: RegisteredQuest,
+  existingQuests: RegisteredQuest[],
+  lookaheadDays = RECURRING_LOOKAHEAD_DAYS
+): RegisteredQuest[] => {
+  if (!master.isRecurring || !master.recurrenceDays || master.recurrenceDays.length === 0) {
+    return [];
+  }
+  const start = new Date();
+  const created: RegisteredQuest[] = [];
+
+  for (let i = 0; i <= lookaheadDays; i++) {
+    const current = new Date(start);
+    current.setDate(start.getDate() + i);
+    const currentDay = current.getDay();
+
+    if (!master.recurrenceDays.includes(currentDay)) continue;
+
+    const dateStr = formatLocalDate(current);
+    const instanceId = `q_instance_${master.id}_${dateStr}`;
+    const exists = existingQuests.some(
+      (q) =>
+        q.id === instanceId ||
+        (q.parentRecurringId === master.id && q.date === dateStr)
+    );
+    if (!exists) {
+      created.push({
+        ...master,
+        id: instanceId,
+        date: dateStr,
+        status: 'todo',
+        isRecurring: false,
+        parentRecurringId: master.id,
+      });
+    }
+  }
+  return created;
+};
+
+const mergeRemoteQuest = (remote: RegisteredQuest, local?: RegisteredQuest): RegisteredQuest => {
+  if (!local) return remote;
+  return {
+    ...remote,
+    stampViewed: local.stampViewed ?? remote.stampViewed,
+    completedAt: local.completedAt ?? remote.completedAt,
+    notifyBeforeMinutes: local.notifyBeforeMinutes ?? remote.notifyBeforeMinutes,
+  };
+};
+
+const mergeRemoteDiary = (remote: DiaryEntry, local?: DiaryEntry): DiaryEntry => {
+  if (!local) {
+    return remote.reactions && remote.reactions.length > 0 ? { ...remote, reactionViewed: false } : remote;
+  }
+  const localLen = local.reactions?.length ?? 0;
+  const remoteLen = remote.reactions?.length ?? 0;
+  const hasNewReaction = remoteLen > localLen;
+  return {
+    ...remote,
+    location: local.location ?? remote.location,
+    people: local.people ?? remote.people,
+    event: local.event ?? remote.event,
+    feeling: local.feeling ?? remote.feeling,
+    reactionViewed: hasNewReaction ? false : local.reactionViewed,
+  };
+};
+
 // 初期の親設定プリセットテンプレート
 const initialPresets: QuestTemplate[] = [
   { id: 'pt1', title: '朝食を食べる', type: 'mission', difficulty: 1, goal: 'よく噛んで食べる', promise: '行儀良く食べる' },
@@ -84,6 +153,7 @@ interface AppState {
   activeQuestId: string | null;
   activeSubTaskIndex: number;
   showShineEffect: boolean;
+  hasInitialSynced: boolean;
   
   // クエスト・予定のデータ状態
   quests: RegisteredQuest[];
@@ -130,7 +200,13 @@ interface AppState {
   awardAllClearBonus: (dateStr: string) => boolean;
 
   // クラウド同期用アクション
+  setHasInitialSynced: (synced: boolean) => void;
   syncFromRemote: (data: { quests?: RegisteredQuest[]; wishes?: Wish[]; diaries?: DiaryEntry[]; profile?: any }) => void;
+  applyRemoteQuestUpsert: (quest: RegisteredQuest) => void;
+  applyRemoteWishUpsert: (wish: Wish) => void;
+  applyRemoteQuestOrWishDelete: (id: string) => void;
+  applyRemoteDiaryUpsert: (diary: DiaryEntry) => void;
+  applyRemoteDiaryDelete: (id: string) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -142,6 +218,7 @@ export const useAppStore = create<AppState>()(
       activeQuestId: null,
       activeSubTaskIndex: 0,
       showShineEffect: false,
+      hasInitialSynced: false,
       quests: initialQuests,
       presetQuests: initialPresets,
       diaries: [],
@@ -173,28 +250,11 @@ export const useAppStore = create<AppState>()(
           newQuests.push(newQuest);
           createdQuests.push(newQuest);
 
-          // 2. 繰り返し指定がある場合、今日から60日分の該当曜日分を自動生成して追加
+          // 2. 繰り返し指定がある場合、今日から14日分の該当曜日分を自動生成して追加
           if (quest.isRecurring && quest.recurrenceDays && quest.recurrenceDays.length > 0) {
-            const start = new Date();
-            for (let i = 0; i <= 60; i++) {
-              const current = new Date(start);
-              current.setDate(start.getDate() + i);
-              const currentDay = current.getDay(); // 0-6
-
-              if (quest.recurrenceDays.includes(currentDay)) {
-                const dateStr = formatLocalDate(current);
-                const instance: RegisteredQuest = {
-                  ...quest,
-                  id: `q_instance_${masterId}_${dateStr}`,
-                  date: dateStr,
-                  status: 'todo',
-                  isRecurring: false,
-                  parentRecurringId: masterId
-                };
-                newQuests.push(instance);
-                createdQuests.push(instance);
-              }
-            }
+            const generated = buildMissingRecurringInstances(newQuest, newQuests);
+            newQuests.push(...generated);
+            createdQuests.push(...generated);
           }
 
           return { quests: newQuests };
@@ -241,12 +301,28 @@ export const useAppStore = create<AppState>()(
             (q) => q.isRecurring && q.recurrenceDays && q.recurrenceDays.length > 0
           );
           const masterMap = new Map(recurringMasters.map((m) => [m.id, m]));
+          const allMasterIds = new Set(state.quests.filter((q) => q.isRecurring).map((q) => q.id));
+          const todayStr = getTodayStr(0);
+          const maxLookaheadDateStr = getTodayStr(RECURRING_LOOKAHEAD_DAYS);
 
-          // 1. 親の繰り返し曜日設定から外れた未完了(todo)の子インスタンスを除去
+          // 1. 不要な未完了(todo)の自動生成インスタンスを除去（過去の完了・推移データは一切消さない）
+          //   - 曜日設定から外れたtodo
+          //   - 14日先より遠い未来に作られた未完了todo
+          //   - 親マスターが既に削除された今日以降の孤立todo
           const cleanedQuests = state.quests.filter((q) => {
             if (isStaleRecurringTodo(q, masterMap)) {
               deletedIds.push(q.id);
               return false;
+            }
+            if (!q.isRecurring && q.parentRecurringId && q.status === 'todo') {
+              if (q.date > maxLookaheadDateStr) {
+                deletedIds.push(q.id);
+                return false;
+              }
+              if (q.date >= todayStr && !allMasterIds.has(q.parentRecurringId)) {
+                deletedIds.push(q.id);
+                return false;
+              }
             }
             return true;
           });
@@ -256,37 +332,13 @@ export const useAppStore = create<AppState>()(
           }
 
           const newQuests = [...cleanedQuests];
-          const start = new Date();
 
-          // 2. 今日から60日分の不足インスタンスを生成
+          // 2. 今日から14日分の不足インスタンスを生成
           recurringMasters.forEach((master) => {
-            for (let i = 0; i <= 60; i++) {
-              const current = new Date(start);
-              current.setDate(start.getDate() + i);
-              const currentDay = current.getDay();
-
-              if (master.recurrenceDays?.includes(currentDay)) {
-                const dateStr = formatLocalDate(current);
-                const instanceId = `q_instance_${master.id}_${dateStr}`;
-
-                const exists = newQuests.some(
-                  (q) =>
-                    q.id === instanceId ||
-                    (q.parentRecurringId === master.id && q.date === dateStr)
-                );
-                if (!exists) {
-                  const instance: RegisteredQuest = {
-                    ...master,
-                    id: instanceId,
-                    date: dateStr,
-                    status: 'todo',
-                    isRecurring: false,
-                    parentRecurringId: master.id,
-                  };
-                  newQuests.push(instance);
-                  addedQuests.push(instance);
-                }
-              }
+            const generated = buildMissingRecurringInstances(master, newQuests);
+            if (generated.length > 0) {
+              newQuests.push(...generated);
+              addedQuests.push(...generated);
             }
           });
 
@@ -328,7 +380,8 @@ export const useAppStore = create<AppState>()(
 
             if (wasOrIsMaster && q.parentRecurringId === id && q.status === 'todo') {
               const dow = parseLocalDateStr(q.date).getDay();
-              const shouldKeep = nextIsRecurring && nextDays.includes(dow);
+              const maxLookaheadDateStr = getTodayStr(RECURRING_LOOKAHEAD_DAYS);
+              const shouldKeep = nextIsRecurring && nextDays.includes(dow) && q.date <= maxLookaheadDateStr;
               if (!shouldKeep) {
                 deletedIds.push(q.id);
                 continue;
@@ -364,32 +417,11 @@ export const useAppStore = create<AppState>()(
             newQuests.push(q);
           }
 
-          // 新たに追加された曜日の今後60日分インスタンスを生成
+          // 新たに追加された曜日の今後14日分インスタンスを生成
           if (nextIsRecurring && nextDays.length > 0) {
-            const start = new Date();
-            for (let i = 0; i <= 60; i++) {
-              const current = new Date(start);
-              current.setDate(start.getDate() + i);
-              if (!nextDays.includes(current.getDay())) continue;
-
-              const dateStr = formatLocalDate(current);
-              const instanceId = `q_instance_${id}_${dateStr}`;
-              const exists = newQuests.some(
-                (q) => q.id === instanceId || (q.parentRecurringId === id && q.date === dateStr)
-              );
-              if (!exists) {
-                const instance: RegisteredQuest = {
-                  ...nextMaster,
-                  id: instanceId,
-                  date: dateStr,
-                  status: 'todo',
-                  isRecurring: false,
-                  parentRecurringId: id,
-                };
-                newQuests.push(instance);
-                updatedQuests.push(instance);
-              }
-            }
+            const generated = buildMissingRecurringInstances(nextMaster, newQuests);
+            newQuests.push(...generated);
+            updatedQuests.push(...generated);
           }
 
           return { quests: newQuests };
@@ -658,44 +690,20 @@ export const useAppStore = create<AppState>()(
         return awarded;
       },
 
+      setHasInitialSynced: (synced) => set({ hasInitialSynced: synced }),
+
       syncFromRemote: ({ quests, wishes, diaries, profile }) => set((state) => {
         const updates: Partial<AppState> = {};
         if (quests !== undefined) {
           const existingMap = new Map(state.quests.map((q) => [q.id, q]));
-          updates.quests = quests.map((q) => {
-            const local = existingMap.get(q.id);
-            if (!local) return q;
-            return {
-              ...q,
-              stampViewed: local.stampViewed ?? q.stampViewed,
-              completedAt: local.completedAt ?? q.completedAt,
-              notifyBeforeMinutes: local.notifyBeforeMinutes ?? q.notifyBeforeMinutes,
-            };
-          });
+          updates.quests = quests.map((q) => mergeRemoteQuest(q, existingMap.get(q.id)));
         }
         if (wishes !== undefined) {
           updates.wishes = wishes;
         }
         if (diaries !== undefined) {
           const existingDiariesMap = new Map(state.diaries.map((d) => [d.id, d]));
-          updates.diaries = diaries.map((d) => {
-            const local = existingDiariesMap.get(d.id);
-            if (!local) {
-              // 他端末から来た新規日記に既に親リアクションがあれば未読扱い
-              return d.reactions && d.reactions.length > 0 ? { ...d, reactionViewed: false } : d;
-            }
-            const localLen = local.reactions?.length ?? 0;
-            const remoteLen = d.reactions?.length ?? 0;
-            const hasNewReaction = remoteLen > localLen;
-            return {
-              ...d,
-              location: local.location ?? d.location,
-              people: local.people ?? d.people,
-              event: local.event ?? d.event,
-              feeling: local.feeling ?? d.feeling,
-              reactionViewed: hasNewReaction ? false : local.reactionViewed,
-            };
-          });
+          updates.diaries = diaries.map((d) => mergeRemoteDiary(d, existingDiariesMap.get(d.id)));
         }
         if (profile) {
           updates.isSleepMode = profile.is_sleep_mode ?? state.isSleepMode;
@@ -712,7 +720,52 @@ export const useAppStore = create<AppState>()(
           }
         }
         return updates;
-      })
+      }),
+
+      applyRemoteQuestUpsert: (quest) => set((state) => {
+        const idx = state.quests.findIndex((q) => q.id === quest.id);
+        if (idx >= 0) {
+          const merged = mergeRemoteQuest(quest, state.quests[idx]);
+          const next = [...state.quests];
+          next[idx] = merged;
+          return { quests: next };
+        }
+        return { quests: [...state.quests, quest] };
+      }),
+
+      applyRemoteWishUpsert: (wish) => set((state) => {
+        const filtered = state.wishes.filter((w) => w.id !== wish.id);
+        const next = [wish, ...filtered].sort((a, b) =>
+          (b.created_at || '').localeCompare(a.created_at || '')
+        );
+        return { wishes: next };
+      }),
+
+      applyRemoteQuestOrWishDelete: (id) => set((state) => {
+        const hasQuest = state.quests.some((q) => q.id === id);
+        const hasWish = state.wishes.some((w) => w.id === id);
+        if (!hasQuest && !hasWish) return {};
+        return {
+          ...(hasQuest ? { quests: state.quests.filter((q) => q.id !== id) } : {}),
+          ...(hasWish ? { wishes: state.wishes.filter((w) => w.id !== id) } : {}),
+        };
+      }),
+
+      applyRemoteDiaryUpsert: (diary) => set((state) => {
+        const idx = state.diaries.findIndex((d) => d.id === diary.id);
+        if (idx >= 0) {
+          const merged = mergeRemoteDiary(diary, state.diaries[idx]);
+          const next = [...state.diaries];
+          next[idx] = merged;
+          return { diaries: next };
+        }
+        return { diaries: [mergeRemoteDiary(diary), ...state.diaries] };
+      }),
+
+      applyRemoteDiaryDelete: (id) => set((state) => {
+        if (!state.diaries.some((d) => d.id === id)) return {};
+        return { diaries: state.diaries.filter((d) => d.id !== id) };
+      }),
     }),
     {
       name: 'adventure-app-storage',

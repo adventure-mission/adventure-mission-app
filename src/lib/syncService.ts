@@ -246,15 +246,19 @@ export async function syncDeleteQuest(id: string, cascadeRecurring = false) {
   }
 }
 
-// 複数クエストの一括削除
+// 複数クエストの一括削除（URL長制限を避けるため100件ずつ分割）
 export async function syncDeleteQuestsByIds(ids: string[]) {
   try {
     if (ids.length === 0) return;
-    const { error } = await supabase
-      .from('shared_quests')
-      .delete()
-      .in('id', ids);
-    if (error) console.error('Error bulk deleting quests in Supabase:', error);
+    const chunkSize = 100;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
+      const { error } = await supabase
+        .from('shared_quests')
+        .delete()
+        .in('id', chunk);
+      if (error) console.error('Error bulk deleting quests in Supabase:', error);
+    }
   } catch (err) {
     console.error('Failed to bulk sync delete quests:', err);
   }

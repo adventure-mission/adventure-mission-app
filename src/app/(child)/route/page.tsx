@@ -42,6 +42,7 @@ export default function RoutePage() {
     setIsSleepMode,
     quests,
     wishes,
+    hasInitialSynced,
     generateRecurringInstances,
     updateQuestStatus: updateLocalQuestStatus,
     markStampViewed,
@@ -67,14 +68,16 @@ export default function RoutePage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
-    generateRecurringInstances();
+    if (hasInitialSynced) {
+      generateRecurringInstances();
+    }
     try {
       const saved = localStorage.getItem('adventure-reminder-sound');
       if (saved === 'off') setIsReminderSoundOn(false);
     } catch {
       // ignore storage errors
     }
-  }, [generateRecurringInstances]);
+  }, [hasInitialSynced, generateRecurringInstances]);
 
   // 15秒ごとに現在時刻（分）を更新して開始前リマインドをチェック
   useEffect(() => {
