@@ -95,6 +95,7 @@ export default function WishesPage() {
     setEstimatedPrice('');
     setStarSettingMethod('preset');
     setPresetStar(50);
+    setActiveTab('saving');
     setIsAddModalOpen(false);
   };
 

@@ -326,26 +326,93 @@ export async function syncUpdateProfile(updates: { total_stars?: number; is_slee
   }
 }
 
-// 全データの取得
-export async function fetchAllSharedData() {
-  try {
-    const [questsRes, diariesRes, profileRes] = await Promise.all([
-      supabase.from('shared_quests').select('*'),
-      supabase.from('shared_diaries').select('*').order('created_at', { ascending: false }),
-      supabase.from('shared_profile').select('*').eq('id', 'default_family').single(),
-    ]);
+const SUPABASE_PAGE_SIZE = 1000;
 
-    const allRows = questsRes.data || [];
+async function fetchAllRowsPaginated(
+  table: string,
+  orderColumns: { column: string; ascending: boolean }[]
+): Promise<any[] | null> {
+  const allRows: any[] = [];
+  let from = 0;
+
+  while (true) {
+    let query = supabase.from(table).select('*');
+    for (const { column, ascending } of orderColumns) {
+      query = query.order(column, { ascending });
+    }
+    const { data, error } = await query.range(from, from + SUPABASE_PAGE_SIZE - 1);
+    if (error) {
+      console.error(`Error fetching ${table} page at offset ${from}:`, error);
+      return null;
+    }
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
+  }
+
+  return allRows;
+}
+
+// クエストとほしいものを全件ページング取得
+export async function fetchAllSharedQuestsAndWishes(): Promise<{
+  quests: RegisteredQuest[];
+  wishes: Wish[];
+} | null> {
+  try {
+    const allRows = await fetchAllRowsPaginated('shared_quests', [
+      { column: 'id', ascending: true },
+    ]);
+    if (!allRows) return null;
+
     const quests = allRows.filter((r) => !isWishRow(r)).map(rowToQuest);
     const wishes = allRows
       .filter((r) => isWishRow(r))
       .map(rowToWish)
       .filter((w): w is Wish => w !== null)
       .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
-    const diaries = diariesRes.data ? diariesRes.data.map(rowToDiary) : [];
+
+    return { quests, wishes };
+  } catch (err) {
+    console.error('Failed to fetch shared quests and wishes from Supabase:', err);
+    return null;
+  }
+}
+
+// 日記を全件ページング取得
+export async function fetchAllSharedDiaries(): Promise<DiaryEntry[] | null> {
+  try {
+    const allRows = await fetchAllRowsPaginated('shared_diaries', [
+      { column: 'created_at', ascending: false },
+      { column: 'id', ascending: true },
+    ]);
+    if (!allRows) return null;
+    return allRows.map(rowToDiary);
+  } catch (err) {
+    console.error('Failed to fetch shared diaries from Supabase:', err);
+    return null;
+  }
+}
+
+// 全データの取得
+export async function fetchAllSharedData() {
+  try {
+    const [questsAndWishes, diaries, profileRes] = await Promise.all([
+      fetchAllSharedQuestsAndWishes(),
+      fetchAllSharedDiaries(),
+      supabase.from('shared_profile').select('*').eq('id', 'default_family').single(),
+    ]);
+
+    if (!questsAndWishes || !diaries) return null;
+
     const profile = profileRes.data || null;
 
-    return { quests, wishes, diaries, profile };
+    return {
+      quests: questsAndWishes.quests,
+      wishes: questsAndWishes.wishes,
+      diaries,
+      profile,
+    };
   } catch (err) {
     console.error('Failed to fetch shared data from Supabase:', err);
     return null;

@@ -5,14 +5,11 @@ import { supabase } from '@/lib/supabase';
 import { useAppStore, initialQuests } from '@/store/useAppStore';
 import {
   fetchAllSharedData,
+  fetchAllSharedQuestsAndWishes,
+  fetchAllSharedDiaries,
   syncSaveQuestsBulk,
   syncSaveWishesBulk,
-  isWishRow,
-  rowToQuest,
-  rowToWish,
-  rowToDiary,
 } from '@/lib/syncService';
-import { type Wish } from '@/types';
 
 export default function SupabaseSyncProvider({ children }: { children: React.ReactNode }) {
   const syncFromRemote = useAppStore((state) => state.syncFromRemote);
@@ -63,18 +60,11 @@ export default function SupabaseSyncProvider({ children }: { children: React.Rea
         { event: '*', schema: 'public', table: 'shared_quests' },
         async () => {
           try {
-            const { data } = await supabase.from('shared_quests').select('*');
-            if (data) {
-              const quests = data.filter((r) => !isWishRow(r)).map(rowToQuest);
-              const wishes = data
-                .filter((r) => isWishRow(r))
-                .map(rowToWish)
-                .filter((w): w is Wish => w !== null)
-                .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
-
+            const result = await fetchAllSharedQuestsAndWishes();
+            if (result) {
               syncFromRemote({
-                quests,
-                ...(wishesReadyRef.current || wishes.length > 0 ? { wishes } : {}),
+                quests: result.quests,
+                ...(wishesReadyRef.current || result.wishes.length > 0 ? { wishes: result.wishes } : {}),
               });
             }
           } catch (e) {
@@ -87,12 +77,9 @@ export default function SupabaseSyncProvider({ children }: { children: React.Rea
         { event: '*', schema: 'public', table: 'shared_diaries' },
         async () => {
           try {
-            const { data } = await supabase
-              .from('shared_diaries')
-              .select('*')
-              .order('created_at', { ascending: false });
-            if (data) {
-              syncFromRemote({ diaries: data.map(rowToDiary) });
+            const diaries = await fetchAllSharedDiaries();
+            if (diaries) {
+              syncFromRemote({ diaries });
             }
           } catch (e) {
             console.error('Realtime diaries fetch error:', e);
