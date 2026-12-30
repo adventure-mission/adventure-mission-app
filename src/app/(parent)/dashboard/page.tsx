@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useAppStore } from '@/store/useAppStore';
-import { syncUpdateProfile } from '@/lib/syncService';
 import ApprovalCard from '@/components/parent/ApprovalCard';
 import { type Wish, type RegisteredQuest } from '@/types';
 import { Moon, Star, Bell, Shield, Gift, Sparkles, CheckCircle2, Trash2, Plus, Calendar, Clock, ArrowLeft, MapPin as MapPinIcon, Flame, ChevronDown, ChevronUp, Filter, TrendingUp } from 'lucide-react';
@@ -25,6 +24,7 @@ export default function ParentDashboard() {
     reviewWishStars,
     grantWish,
     deleteWish,
+    adjustProfileStars,
   } = useAppStore();
 
   const [reviewStarsMap, setReviewStarsMap] = useState<Record<string, number>>({});
@@ -48,15 +48,8 @@ export default function ParentDashboard() {
     // クエストステータスを completed に更新（Supabaseへも自動同期）
     updateQuestStatus(questId, 'completed', stamp);
 
-    // 星の加算
-    const newTotalStars = (profile?.total_stars ?? 12) + starsToAdd;
-    if (profile) {
-      setProfile({
-        ...profile,
-        total_stars: newTotalStars
-      });
-    }
-    syncUpdateProfile({ total_stars: newTotalStars });
+    // 星の加算（CAS付き直列同期）
+    adjustProfileStars(starsToAdd);
 
     // 承認時のお祝い演出
     confetti({

@@ -264,17 +264,141 @@ export async function syncDeleteQuestsByIds(ids: string[]) {
   }
 }
 
-// ほしいものをSupabaseへ保存 / 更新
-export async function syncSaveWish(wish: Wish) {
-  try {
-    const row = wishToRow(wish);
-    const { error } = await supabase
-      .from('shared_quests')
-      .upsert(row, { onConflict: 'id' });
-    if (error) console.error('Error syncing wish to Supabase:', error);
-  } catch (err) {
-    console.error('Failed to sync save wish:', err);
+// ============================================================
+// 直列化キュー＆ペンディングロック（連打・通信順逆転・Realtime自己エコーによる星消失を防止）
+// ============================================================
+let profileQueue: Promise<void> = Promise.resolve();
+let pendingProfileSyncCount = 0;
+
+const entityQueues = new Map<string, Promise<void>>();
+const pendingEntityCounts = new Map<string, number>();
+
+export function isProfileSyncPending(): boolean {
+  return pendingProfileSyncCount > 0;
+}
+
+export function isEntitySyncPending(id?: string): boolean {
+  if (!id) return false;
+  return (pendingEntityCounts.get(id) ?? 0) > 0;
+}
+
+function incrementEntityPending(id: string) {
+  pendingEntityCounts.set(id, (pendingEntityCounts.get(id) ?? 0) + 1);
+}
+
+function decrementEntityPending(id: string) {
+  const next = (pendingEntityCounts.get(id) ?? 1) - 1;
+  if (next <= 0) {
+    pendingEntityCounts.delete(id);
+  } else {
+    pendingEntityCounts.set(id, next);
   }
+}
+
+function enqueueEntityTask<T>(id: string, task: () => Promise<T>): Promise<T> {
+  incrementEntityPending(id);
+  const prev = entityQueues.get(id) ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(task)
+    .finally(() => {
+      decrementEntityPending(id);
+    });
+  entityQueues.set(
+    id,
+    next.then(
+      () => undefined,
+      () => undefined
+    )
+  );
+  return next;
+}
+
+function enqueueProfileTask<T>(task: () => Promise<T>): Promise<T> {
+  pendingProfileSyncCount++;
+  const prev = profileQueue;
+  const next = prev
+    .catch(() => {})
+    .then(task)
+    .finally(() => {
+      pendingProfileSyncCount = Math.max(0, pendingProfileSyncCount - 1);
+    });
+  profileQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function saveWishRowWithRetry(wish: Wish, maxAttempts = 3): Promise<boolean> {
+  const row = wishToRow(wish);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const { error } = await supabase
+        .from('shared_quests')
+        .upsert(row, { onConflict: 'id' });
+      if (!error) return true;
+      console.error(`Error syncing wish to Supabase (attempt ${attempt}):`, error);
+    } catch (err) {
+      console.error(`Failed to sync save wish (attempt ${attempt}):`, err);
+    }
+    if (attempt < maxAttempts) {
+      await waitMs(250 * attempt);
+    }
+  }
+  return false;
+}
+
+async function adjustProfileStarsWithCAS(delta: number): Promise<number | null> {
+  if (delta === 0) return null;
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const { data: row, error: fetchError } = await supabase
+        .from('shared_profile')
+        .select('total_stars')
+        .eq('id', 'default_family')
+        .single();
+
+      if (fetchError || !row) {
+        console.error('Error reading profile stars for CAS:', fetchError);
+        if (attempt < 4) await waitMs(200 * (attempt + 1));
+        continue;
+      }
+
+      const currentRemoteStars = Number(row.total_stars) || 0;
+      const nextStars = Math.max(0, currentRemoteStars + delta);
+
+      const { data: updatedRows, error: updateError } = await supabase
+        .from('shared_profile')
+        .update({ total_stars: nextStars, updated_at: new Date().toISOString() })
+        .eq('id', 'default_family')
+        .eq('total_stars', currentRemoteStars)
+        .select('total_stars');
+
+      if (updateError) {
+        console.error('Error updating profile stars with CAS:', updateError);
+        if (attempt < 4) await waitMs(200 * (attempt + 1));
+        continue;
+      }
+
+      if (updatedRows && updatedRows.length > 0) {
+        return Number(updatedRows[0].total_stars);
+      }
+      // 別端末による同時更新と競合した場合は再取得してリトライ
+    } catch (err) {
+      console.error('Failed CAS profile star adjustment:', err);
+      if (attempt < 4) await waitMs(200 * (attempt + 1));
+    }
+  }
+  return null;
+}
+
+// ほしいものをSupabaseへ保存 / 更新（アイテム単位で直列化）
+export function syncSaveWish(wish: Wish): Promise<boolean> {
+  return enqueueEntityTask(wish.id, () => saveWishRowWithRetry(wish));
 }
 
 // 複数のほしいものを一括保存
@@ -291,17 +415,62 @@ export async function syncSaveWishesBulk(wishes: Wish[]) {
   }
 }
 
-// ほしいものの削除
-export async function syncDeleteWish(id: string) {
-  try {
-    const { error } = await supabase
-      .from('shared_quests')
-      .delete()
-      .eq('id', id);
-    if (error) console.error('Error deleting wish in Supabase:', error);
-  } catch (err) {
-    console.error('Failed to sync delete wish:', err);
-  }
+// ほしいものへの星チャージ・払い戻しを直列＋CASで同期
+export function syncWishAndProfileStars(
+  wish: Wish,
+  starDelta: number,
+  onConfirmed?: (confirmedTotalStars: number) => void
+): Promise<void> {
+  return enqueueProfileTask(() =>
+    enqueueEntityTask(wish.id, async () => {
+      const saved = await saveWishRowWithRetry(wish);
+      if (!saved) return;
+      if (starDelta !== 0) {
+        const confirmed = await adjustProfileStarsWithCAS(starDelta);
+        if (confirmed !== null && onConfirmed && pendingProfileSyncCount <= 1) {
+          onConfirmed(confirmed);
+        }
+      }
+    })
+  );
+}
+
+// ほしいものの削除（DB上で実際に削除できた場合のみ星を返還）
+export function syncDeleteWishAndRefundStars(
+  id: string,
+  refundStars: number,
+  onConfirmed?: (confirmedTotalStars: number) => void
+): Promise<void> {
+  return enqueueProfileTask(() =>
+    enqueueEntityTask(id, async () => {
+      try {
+        const { data: deletedRows, error } = await supabase
+          .from('shared_quests')
+          .delete()
+          .eq('id', id)
+          .select('id');
+
+        if (error) {
+          console.error('Error deleting wish in Supabase:', error);
+          return;
+        }
+
+        if (deletedRows && deletedRows.length > 0 && refundStars > 0) {
+          const confirmed = await adjustProfileStarsWithCAS(refundStars);
+          if (confirmed !== null && onConfirmed && pendingProfileSyncCount <= 1) {
+            onConfirmed(confirmed);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to sync delete wish:', err);
+      }
+    })
+  );
+}
+
+// ほしいものの削除（返還なし単体削除用）
+export function syncDeleteWish(id: string): Promise<void> {
+  return syncDeleteWishAndRefundStars(id, 0);
 }
 
 // 日記の保存 / 更新（リアクション含む）
@@ -317,17 +486,33 @@ export async function syncSaveDiary(diary: DiaryEntry) {
   }
 }
 
-// プロフィールの更新
-export async function syncUpdateProfile(updates: { total_stars?: number; is_sleep_mode?: boolean }) {
-  try {
-    const { error } = await supabase
-      .from('shared_profile')
-      .update(updates)
-      .eq('id', 'default_family');
-    if (error) console.error('Error updating profile in Supabase:', error);
-  } catch (err) {
-    console.error('Failed to sync profile update:', err);
-  }
+// プロフィールの星数増減をCASで安全に同期
+export function syncAdjustProfileStars(
+  delta: number,
+  onConfirmed?: (confirmedTotalStars: number) => void
+): Promise<void> {
+  if (delta === 0) return Promise.resolve();
+  return enqueueProfileTask(async () => {
+    const confirmed = await adjustProfileStarsWithCAS(delta);
+    if (confirmed !== null && onConfirmed && pendingProfileSyncCount <= 1) {
+      onConfirmed(confirmed);
+    }
+  });
+}
+
+// プロフィールの更新（お休みモード等、星数以外の設定用）
+export function syncUpdateProfile(updates: { total_stars?: number; is_sleep_mode?: boolean }): Promise<void> {
+  return enqueueProfileTask(async () => {
+    try {
+      const { error } = await supabase
+        .from('shared_profile')
+        .update({ ...updates, updated_at: new Date().toISOString() })
+        .eq('id', 'default_family');
+      if (error) console.error('Error updating profile in Supabase:', error);
+    } catch (err) {
+      console.error('Failed to sync profile update:', err);
+    }
+  });
 }
 
 const SUPABASE_PAGE_SIZE = 1000;

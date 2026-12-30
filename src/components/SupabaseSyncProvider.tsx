@@ -7,6 +7,8 @@ import {
   fetchAllSharedData,
   fetchAllSharedQuestsAndWishes,
   fetchAllSharedDiaries,
+  isEntitySyncPending,
+  isProfileSyncPending,
   isWishRow,
   rowToQuest,
   rowToWish,
@@ -71,10 +73,13 @@ export default function SupabaseSyncProvider({ children }: { children: React.Rea
             if (payload.eventType === 'DELETE') {
               const deletedId = (payload.old as { id?: string } | null)?.id;
               if (deletedId) {
+                if (isEntitySyncPending(deletedId)) return;
                 store.applyRemoteQuestOrWishDelete(deletedId);
                 return;
               }
             } else if (payload.new && (payload.new as { id?: string }).id) {
+              const changedId = (payload.new as { id: string }).id;
+              if (isEntitySyncPending(changedId)) return;
               if (isWishRow(payload.new)) {
                 const wish = rowToWish(payload.new);
                 if (wish) {
@@ -131,7 +136,12 @@ export default function SupabaseSyncProvider({ children }: { children: React.Rea
         { event: '*', schema: 'public', table: 'shared_profile' },
         (payload) => {
           if (payload.new) {
-            syncFromRemote({ profile: payload.new });
+            const incoming = { ...(payload.new as Record<string, any>) };
+            // 自身の星数変更がキュー処理中の場合は古いRealtimeエコーで上書きしない
+            if (isProfileSyncPending()) {
+              delete incoming.total_stars;
+            }
+            syncFromRemote({ profile: incoming });
           }
         }
       )

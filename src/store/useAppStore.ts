@@ -6,10 +6,12 @@ import {
   syncUpdateQuestStatus,
   syncSaveDiary,
   syncUpdateProfile,
+  syncAdjustProfileStars,
   syncDeleteQuest,
   syncDeleteQuestsByIds,
   syncSaveWish,
-  syncDeleteWish,
+  syncWishAndProfileStars,
+  syncDeleteWishAndRefundStars,
 } from '@/lib/syncService';
 import { formatLocalDate, getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
 import { isStaleRecurringTodo } from '@/lib/streak';
@@ -58,6 +60,15 @@ const buildMissingRecurringInstances = (
   }
   return created;
 };
+
+const createDefaultProfile = (): Profile => ({
+  id: 'default_family',
+  role: 'child',
+  display_name: '礼',
+  total_stars: 12,
+  is_sleep_mode: false,
+  created_at: new Date().toISOString(),
+});
 
 const mergeRemoteQuest = (remote: RegisteredQuest, local?: RegisteredQuest): RegisteredQuest => {
   if (!local) return remote;
@@ -196,8 +207,10 @@ interface AppState {
   reviewWishStars: (wishId: string, finalStars: number) => void;
   grantWish: (wishId: string) => void;
 
-  // 全クリボーナス付与アクション
+  // 全クリボーナス＆星数調整アクション
   awardAllClearBonus: (dateStr: string) => boolean;
+  adjustProfileStars: (delta: number) => void;
+  reconcileProfileStars: (confirmedTotalStars: number) => void;
 
   // クラウド同期用アクション
   setHasInitialSynced: (synced: boolean) => void;
@@ -537,46 +550,35 @@ export const useAppStore = create<AppState>()(
       },
 
       deleteWish: (id) => {
+        let refundStars = 0;
         set((state) => {
           const target = state.wishes.find((w) => w.id === id);
-          const defaultProfile: Profile = {
-            id: 'child_1',
-            role: 'child',
-            display_name: '礼',
-            total_stars: 12,
-            is_sleep_mode: false,
-            created_at: new Date().toISOString(),
-          };
-          let newProfile = state.profile || defaultProfile;
-          if (target && target.allocated_stars > 0 && target.status !== 'granted') {
-            const newTotal = newProfile.total_stars + target.allocated_stars;
-            newProfile = { ...newProfile, total_stars: newTotal };
-            syncUpdateProfile({ total_stars: newTotal });
+          if (!target) return {};
+          let newProfile = state.profile || createDefaultProfile();
+          if (target.allocated_stars > 0 && target.status !== 'granted') {
+            refundStars = target.allocated_stars;
+            newProfile = { ...newProfile, total_stars: newProfile.total_stars + refundStars };
           }
           return {
             profile: newProfile,
             wishes: state.wishes.filter((w) => w.id !== id)
           };
         });
-        syncDeleteWish(id);
+        syncDeleteWishAndRefundStars(id, refundStars, (confirmed) => {
+          useAppStore.getState().reconcileProfileStars(confirmed);
+        });
       },
 
       allocateStarsToWish: (wishId, amount) => {
         let success = false;
         let updatedWish: Wish | null = null;
+        let starDelta = 0;
         set((state) => {
           const wish = state.wishes.find((w) => w.id === wishId);
-          if (!wish) return {};
+          if (!wish || wish.status !== 'saving') return {};
+          if (!state.hasInitialSynced && !state.profile) return {};
 
-          const defaultProfile: Profile = {
-            id: 'child_1',
-            role: 'child',
-            display_name: '礼',
-            total_stars: 12,
-            is_sleep_mode: false,
-            created_at: new Date().toISOString(),
-          };
-          const baseProfile = state.profile || defaultProfile;
+          const baseProfile = state.profile || createDefaultProfile();
           const currentStars = baseProfile.total_stars;
 
           if (amount > 0) {
@@ -588,7 +590,7 @@ export const useAppStore = create<AppState>()(
             const newAllocated = wish.allocated_stars + actualAdd;
             const newTotalStars = currentStars - actualAdd;
             const newProfile = { ...baseProfile, total_stars: newTotalStars };
-            syncUpdateProfile({ total_stars: newTotalStars });
+            starDelta = -actualAdd;
             success = true;
             updatedWish = { ...wish, allocated_stars: newAllocated };
             return {
@@ -601,7 +603,7 @@ export const useAppStore = create<AppState>()(
             const newAllocated = wish.allocated_stars - refundAmount;
             const newTotalStars = currentStars + refundAmount;
             const newProfile = { ...baseProfile, total_stars: newTotalStars };
-            syncUpdateProfile({ total_stars: newTotalStars });
+            starDelta = refundAmount;
             success = true;
             updatedWish = { ...wish, allocated_stars: newAllocated };
             return {
@@ -611,8 +613,10 @@ export const useAppStore = create<AppState>()(
           }
           return {};
         });
-        if (updatedWish) {
-          syncSaveWish(updatedWish);
+        if (updatedWish && starDelta !== 0) {
+          syncWishAndProfileStars(updatedWish, starDelta, (confirmed) => {
+            useAppStore.getState().reconcileProfileStars(confirmed);
+          });
         }
         return success;
       },
@@ -662,15 +666,7 @@ export const useAppStore = create<AppState>()(
       awardAllClearBonus: (dateStr) => {
         let awarded = false;
         set((state) => {
-          const defaultProfile: Profile = {
-            id: 'child_1',
-            role: 'child',
-            display_name: '礼',
-            total_stars: 12,
-            is_sleep_mode: false,
-            created_at: new Date().toISOString(),
-          };
-          const baseProfile = state.profile || defaultProfile;
+          const baseProfile = state.profile || createDefaultProfile();
 
           // すでにその日のボーナスが付与済みなら二重付与しない
           if (baseProfile.last_all_clear_bonus_date === dateStr) {
@@ -683,12 +679,43 @@ export const useAppStore = create<AppState>()(
             total_stars: newTotalStars,
             last_all_clear_bonus_date: dateStr,
           };
-          syncUpdateProfile({ total_stars: newTotalStars });
           awarded = true;
           return { profile: newProfile };
         });
+        if (awarded) {
+          syncAdjustProfileStars(1, (confirmed) => {
+            useAppStore.getState().reconcileProfileStars(confirmed);
+          });
+        }
         return awarded;
       },
+
+      adjustProfileStars: (delta) => {
+        if (delta === 0) return;
+        set((state) => {
+          const baseProfile = state.profile || createDefaultProfile();
+          return {
+            profile: {
+              ...baseProfile,
+              total_stars: Math.max(0, baseProfile.total_stars + delta),
+            },
+          };
+        });
+        syncAdjustProfileStars(delta, (confirmed) => {
+          useAppStore.getState().reconcileProfileStars(confirmed);
+        });
+      },
+
+      reconcileProfileStars: (confirmedTotalStars) => set((state) => {
+        const baseProfile = state.profile || createDefaultProfile();
+        if (baseProfile.total_stars === confirmedTotalStars) return {};
+        return {
+          profile: {
+            ...baseProfile,
+            total_stars: confirmedTotalStars,
+          },
+        };
+      }),
 
       setHasInitialSynced: (synced) => set({ hasInitialSynced: synced }),
 
