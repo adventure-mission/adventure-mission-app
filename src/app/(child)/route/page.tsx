@@ -509,11 +509,11 @@ export default function RoutePage() {
       )}
 
       {/* サブヘッダー（今日・明日のタブ切り替え） */}
-      <div className="bg-white px-4 py-2 flex border-b border-gray-100 z-10">
-        <div className="flex bg-gray-100 rounded-full p-1 w-full">
+      <div className="bg-white px-3.5 py-1.5 flex border-b border-gray-100 z-10">
+        <div className="flex bg-gray-100 rounded-full p-0.5 w-full">
           <button
             onClick={() => setActiveTab('today')}
-            className={`flex-1 text-center font-black text-xs py-1.5 rounded-full transition-all ${
+            className={`flex-1 text-center font-black text-xs py-1 rounded-full transition-all ${
               activeTab === 'today'
                 ? 'bg-white text-quest-mission shadow-xs'
                 : 'text-text-muted hover:text-text-main'
@@ -523,7 +523,7 @@ export default function RoutePage() {
           </button>
           <button
             onClick={() => setActiveTab('tomorrow')}
-            className={`flex-1 text-center font-black text-xs py-1.5 rounded-full transition-all ${
+            className={`flex-1 text-center font-black text-xs py-1 rounded-full transition-all ${
               activeTab === 'tomorrow'
                 ? 'bg-white text-quest-mission shadow-xs'
                 : 'text-text-muted hover:text-text-main'
@@ -552,7 +552,7 @@ export default function RoutePage() {
                     ? `⏰ あと ${upcomingReminder.diffMinutes}分 でスタート！`
                     : '⏰ いまスタートの時間だよ！'}
                 </span>
-                <p className="text-xs font-black truncate">
+                <p className="text-xs font-black break-words leading-snug">
                   {upcomingReminder.quest.title}（★{upcomingReminder.quest.difficulty}）
                 </p>
               </div>
