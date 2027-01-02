@@ -349,7 +349,7 @@ export default function DiaryCalendar({ diaries, isParentView = true }: DiaryCal
                   </div>
 
                   {/* 日記本文 */}
-                  <p className="text-sm font-semibold text-gray-800 leading-relaxed bg-white/80 p-3.5 rounded-xl border border-gray-100/80 select-text">
+                  <p className="text-sm font-semibold text-gray-800 leading-relaxed bg-white/80 p-3.5 rounded-xl border border-gray-100/80 select-text whitespace-pre-wrap">
                     {diary.content}
                   </p>
 

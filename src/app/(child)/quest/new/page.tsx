@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { getTodayLocalDateStr, parseLocalDateStr } from '@/lib/dateUtils';
 import { formatTimeRange, parseTimeRangeParts } from '@/lib/missionReminder';
+import { preventEnterSubmit, submitFormSafely } from '@/lib/formUtils';
 import { ArrowLeft, Save, Calendar, Clock, MapPin as MapPinIcon, Users, FileText, CheckSquare, Target, Settings, Sparkles, Plus, Bell } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import ChildBottomNav from '@/components/child/ChildBottomNav';
@@ -140,13 +141,15 @@ function QuestForm() {
   }, [editId, quests]);
 
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const saveQuest = () => {
     if (!date) {
       alert('日付を入力してください');
       return;
     }
-    if (!title.trim()) {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
       alert('「何をする」を入力してください');
       return;
     }
@@ -177,7 +180,7 @@ function QuestForm() {
       const updateTargetId = target?.parentRecurringId || editId;
 
       updateQuest(updateTargetId, {
-        title,
+        title: trimmedTitle,
         type: isSpecial ? 'event' : (isRecurring ? 'routine' : 'mission'),
         date,
         time: timeValue,
@@ -197,7 +200,7 @@ function QuestForm() {
       alert('予定を変更しました！✨');
     } else {
       addQuest({
-        title,
+        title: trimmedTitle,
         type: isSpecial ? 'event' : (isRecurring ? 'routine' : 'mission'),
         date,
         time: timeValue,
@@ -227,12 +230,16 @@ function QuestForm() {
     router.push(backUrl);
   };
 
+  const handleSaveClick = () => {
+    submitFormSafely(formRef.current, saveQuest);
+  };
+
   if (!mounted) return null;
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background-light pb-24 select-none">
       <header className="bg-white border-b border-gray-100 px-6 pb-4 ios-safe-header flex items-center gap-4 z-10 shadow-sm">
-        <button onClick={() => router.push(backUrl)} className="text-text-muted hover:text-text-main">
+        <button type="button" onClick={() => router.push(backUrl)} className="text-text-muted hover:text-text-main">
           <ArrowLeft className="w-6 h-6" />
         </button>
         <h1 className="font-bold text-text-main text-lg">
@@ -240,7 +247,7 @@ function QuestForm() {
         </h1>
       </header>
 
-      <form onSubmit={handleSubmit} className="p-4 space-y-5">
+      <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="p-4 space-y-5">
         
 
 
@@ -256,6 +263,7 @@ function QuestForm() {
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
+              onKeyDown={preventEnterSubmit}
               className="w-full max-w-full px-3 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-bold text-text-main bg-white box-border"
               required
             />
@@ -339,6 +347,8 @@ function QuestForm() {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={preventEnterSubmit}
+              enterKeyHint="done"
               placeholder="例: 公文の宿題、体操クラブ"
               className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text"
               required
@@ -503,6 +513,8 @@ function QuestForm() {
                   type="text"
                   value={customLocation}
                   onChange={(e) => setCustomLocation(e.target.value)}
+                  onKeyDown={preventEnterSubmit}
+                  enterKeyHint="done"
                   placeholder="実施場所を入力してください"
                   className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text animate-fade-in"
                   required
@@ -552,6 +564,8 @@ function QuestForm() {
                   type="text"
                   value={customPerson}
                   onChange={(e) => setCustomPerson(e.target.value)}
+                  onKeyDown={preventEnterSubmit}
+                  enterKeyHint="done"
                   placeholder="一緒に行う人を入力してください"
                   className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text animate-fade-in"
                   required
@@ -569,12 +583,12 @@ function QuestForm() {
               <FileText className="w-4 h-4 text-quest-mission" />
               目標
             </label>
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
               placeholder="例: プリントを3枚頑張る"
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text"
+              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text resize-y leading-relaxed"
             />
           </div>
 
@@ -584,12 +598,12 @@ function QuestForm() {
               <CheckSquare className="w-4 h-4 text-quest-routine" />
               約束（ルール・任意）
             </label>
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={promise}
               onChange={(e) => setPromise(e.target.value)}
               placeholder="例: 終わったら文房具を片付ける"
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text"
+              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text resize-y leading-relaxed"
             />
           </div>
 
@@ -599,12 +613,12 @@ function QuestForm() {
               <Sparkles className="w-4 h-4 text-quest-event" />
               ご褒美（目標達成時のご褒美 - 任意）
             </label>
-            <input
-              type="text"
+            <textarea
+              rows={2}
               value={reward}
               onChange={(e) => setReward(e.target.value)}
               placeholder="例: お菓子を食べる、新しいおもちゃ"
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text"
+              className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none text-sm font-semibold text-text-main select-text resize-y leading-relaxed"
             />
           </div>
         </section>
@@ -641,7 +655,8 @@ function QuestForm() {
 
         {/* 登録ボタン */}
         <button
-          type="submit"
+          type="button"
+          onClick={handleSaveClick}
           className="w-full bg-quest-routine text-white font-bold py-4 rounded-full text-lg shadow-md active:scale-95 transition-transform hover:bg-green-500 flex justify-center items-center gap-2"
         >
           <Save className="w-6 h-6" />

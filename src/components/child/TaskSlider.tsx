@@ -223,7 +223,7 @@ export default function TaskSlider({ subTasks, onFinish }: TaskSliderProps) {
             ステップ {currentIndex + 1}
           </span>
 
-          <h2 className="text-xl font-black text-text-main my-5 select-text leading-snug">
+          <h2 className="text-xl font-black text-text-main my-5 select-text leading-snug whitespace-pre-wrap">
             {currentTask.title}
           </h2>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { ArrowLeft, Save, Heart, Sparkles, MapPin, Users, Calendar, Smile } from 'lucide-react';
@@ -8,6 +8,7 @@ import confetti from 'canvas-confetti';
 import DiaryCalendar from '@/components/common/DiaryCalendar';
 import ChildBottomNav from '@/components/child/ChildBottomNav';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
+import { preventEnterSubmit, submitFormSafely } from '@/lib/formUtils';
 
 const LOCATION_OPTIONS = [
   { id: '家', label: '家', emoji: '🏠' },
@@ -82,8 +83,9 @@ export default function DiaryPage() {
     return 'good';
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const saveDiary = () => {
     setFormError(null);
 
     if (!eventText.trim()) {
@@ -169,7 +171,7 @@ export default function DiaryPage() {
         </div>
       </header>
 
-      <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4 max-w-lg mx-auto w-full">
+      <form ref={formRef} onSubmit={(e) => e.preventDefault()} className="p-4 sm:p-6 space-y-4 max-w-lg mx-auto w-full">
         {/* 0. いつの日記？ */}
         <section className="bg-white rounded-3xl p-4 border border-gray-100 shadow-sm space-y-2.5">
           <label className="text-xs font-black text-gray-800 flex items-center gap-1.5">
@@ -204,6 +206,7 @@ export default function DiaryPage() {
               value={diaryDate}
               max={todayDateStr}
               onChange={(e) => setDiaryDate(e.target.value)}
+              onKeyDown={preventEnterSubmit}
               className="flex-1 min-w-[140px] max-w-full px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 bg-gray-50 box-border"
             />
           </div>
@@ -245,6 +248,8 @@ export default function DiaryPage() {
                 placeholder="場所を入力（例: 公園、図書館、祖父母の家）"
                 value={customLocation}
                 onChange={(e) => setCustomLocation(e.target.value)}
+                onKeyDown={preventEnterSubmit}
+                enterKeyHint="done"
                 className="w-full px-3.5 py-2.5 bg-blue-50/50 border border-blue-300 rounded-xl text-xs font-bold text-gray-800 outline-hidden focus:bg-white focus:ring-2 focus:ring-blue-400/30"
               />
             </div>
@@ -287,6 +292,8 @@ export default function DiaryPage() {
                 placeholder="相手を入力（例: ひとり、先生、いとこ）"
                 value={customPeople}
                 onChange={(e) => setCustomPeople(e.target.value)}
+                onKeyDown={preventEnterSubmit}
+                enterKeyHint="done"
                 className="w-full px-3.5 py-2.5 bg-emerald-50/50 border border-emerald-300 rounded-xl text-xs font-bold text-gray-800 outline-hidden focus:bg-white focus:ring-2 focus:ring-emerald-400/30"
               />
             </div>
@@ -344,6 +351,8 @@ export default function DiaryPage() {
                 placeholder="どんな気持ち？（例: ドキドキした、悔しかった、スッキリした）"
                 value={customFeeling}
                 onChange={(e) => setCustomFeeling(e.target.value)}
+                onKeyDown={preventEnterSubmit}
+                enterKeyHint="done"
                 className="w-full px-3.5 py-2.5 bg-amber-50/50 border border-amber-300 rounded-xl text-xs font-bold text-gray-800 outline-hidden focus:bg-white focus:ring-2 focus:ring-amber-400/30"
               />
             </div>
@@ -357,7 +366,7 @@ export default function DiaryPage() {
             <span>保存される日記プレビュー</span>
           </div>
 
-          <p className="text-xs font-bold text-gray-800 leading-relaxed bg-white/80 p-3 rounded-2xl border border-amber-100 select-text">
+          <p className="text-xs font-bold text-gray-800 leading-relaxed bg-white/80 p-3 rounded-2xl border border-amber-100 select-text whitespace-pre-wrap">
             {eventText.trim() || '（「何があった？」に入力した文章がそのまま保存されます）'}
           </p>
 
@@ -391,7 +400,8 @@ export default function DiaryPage() {
 
         {/* 保存ボタン */}
         <button
-          type="submit"
+          type="button"
+          onClick={() => submitFormSafely(formRef.current, saveDiary)}
           className="w-full py-4 bg-gradient-to-r from-yellow-400 via-amber-400 to-orange-400 hover:from-yellow-500 hover:to-orange-500 text-white font-black text-base rounded-2xl shadow-lg shadow-yellow-300/40 active:scale-98 transition-all flex items-center justify-center gap-2"
         >
           <Save className="w-5 h-5 stroke-[2.5px]" />

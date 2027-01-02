@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAppStore } from '@/store/useAppStore';
 import { Wish, WishCategory } from '@/types';
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import ChildBottomNav from '@/components/child/ChildBottomNav';
+import { preventEnterSubmit, submitFormSafely } from '@/lib/formUtils';
 
 const CATEGORY_MAP: Record<WishCategory, { label: string; emoji: string; color: string }> = {
   toy: { label: 'おもちゃ・ゲーム', emoji: '🎮', color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -69,8 +70,9 @@ export default function WishesPage() {
       : customStar;
 
   // 新規登録の送信
-  const handleCreateWish = (e: React.FormEvent) => {
-    e.preventDefault();
+  const wishFormRef = useRef<HTMLFormElement>(null);
+
+  const createWish = () => {
     if (!title.trim()) return;
 
     addWish({
@@ -289,7 +291,7 @@ export default function WishesPage() {
                   {wish.title}
                 </h3>
                 {wish.memo && (
-                  <p className="text-xs text-gray-500 font-medium mb-3">
+                  <p className="text-xs text-gray-500 font-medium mb-3 whitespace-pre-wrap">
                     💬 {wish.memo}
                   </p>
                 )}
@@ -519,7 +521,7 @@ export default function WishesPage() {
               </div>
             </div>
 
-            <form onSubmit={handleCreateWish} className="space-y-4 text-left">
+            <form ref={wishFormRef} onSubmit={(e) => e.preventDefault()} className="space-y-4 text-left">
               {/* ほしいもの名 */}
               <div>
                 <label className="text-xs font-black text-gray-700 block mb-1">
@@ -530,6 +532,8 @@ export default function WishesPage() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={preventEnterSubmit}
+                  enterKeyHint="done"
                   placeholder="例: ポケモンカード、回転寿司に行きたい"
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-800 focus:bg-white focus:ring-2 focus:ring-quest-mission/20 focus:border-quest-mission outline-hidden"
                 />
@@ -655,6 +659,8 @@ export default function WishesPage() {
                         placeholder="例: 500"
                         value={estimatedPrice}
                         onChange={(e) => setEstimatedPrice(e.target.value)}
+                        onKeyDown={preventEnterSubmit}
+                        enterKeyHint="done"
                         className="flex-1 px-3 py-2 bg-white border border-amber-300 rounded-xl text-sm font-bold text-gray-800 outline-hidden"
                       />
                       <span className="text-xs font-bold text-gray-600">円</span>
@@ -674,6 +680,8 @@ export default function WishesPage() {
                       max="1000"
                       value={customStar}
                       onChange={(e) => setCustomStar(Number(e.target.value) || 1)}
+                      onKeyDown={preventEnterSubmit}
+                      enterKeyHint="done"
                       className="w-24 px-3 py-2 bg-white border border-amber-300 rounded-xl text-sm font-bold text-gray-800 outline-hidden"
                     />
                     <span className="text-xs font-bold text-gray-600">個で申請</span>
@@ -701,7 +709,8 @@ export default function WishesPage() {
 
               {/* 登録ボタン */}
               <button
-                type="submit"
+                type="button"
+                onClick={() => submitFormSafely(wishFormRef.current, createWish)}
                 className="w-full py-3.5 bg-gradient-to-r from-red-500 via-pink-500 to-orange-500 hover:from-red-600 hover:to-orange-600 text-white font-black text-sm rounded-2xl shadow-md shadow-red-200 active:scale-98 transition-all flex items-center justify-center gap-2"
               >
                 <span>おうちの人に申請する 🚀</span>

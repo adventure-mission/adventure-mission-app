@@ -275,24 +275,24 @@ export default function QuestDetailPage() {
               </p>
             )}
             {quest.goal && (
-              <p className="flex items-center gap-2.5 pt-1">
-                <FileText className="w-4 h-4 text-quest-mission" />
+              <p className="flex items-start gap-2.5 pt-1">
+                <FileText className="w-4 h-4 text-quest-mission mt-0.5 shrink-0" />
                 <span className="font-bold text-xs bg-blue-50 text-quest-mission border border-blue-100 px-2 py-0.5 rounded flex-shrink-0">目標</span>
-                <span className="text-text-main font-bold">{quest.goal}</span>
+                <span className="text-text-main font-bold whitespace-pre-wrap">{quest.goal}</span>
               </p>
             )}
             {quest.promise && (
-              <p className="flex items-center gap-2.5">
-                <CheckSquare className="w-4 h-4 text-quest-routine" />
+              <p className="flex items-start gap-2.5">
+                <CheckSquare className="w-4 h-4 text-quest-routine mt-0.5 shrink-0" />
                 <span className="font-bold text-xs bg-green-50 text-quest-routine border border-green-100 px-2 py-0.5 rounded flex-shrink-0">約束</span>
-                <span className="text-text-main font-bold">{quest.promise}</span>
+                <span className="text-text-main font-bold whitespace-pre-wrap">{quest.promise}</span>
               </p>
             )}
             {quest.reward && (
-              <p className="flex items-center gap-2.5 pt-1">
-                <Sparkles className="w-4 h-4 text-quest-event" />
+              <p className="flex items-start gap-2.5 pt-1">
+                <Sparkles className="w-4 h-4 text-quest-event mt-0.5 shrink-0" />
                 <span className="font-bold text-xs bg-yellow-50 text-yellow-600 border border-yellow-100 px-2 py-0.5 rounded flex-shrink-0">ご褒美</span>
-                <span className="text-text-main font-bold">{quest.reward}</span>
+                <span className="text-text-main font-bold whitespace-pre-wrap">{quest.reward}</span>
               </p>
             )}
           </div>
@@ -309,7 +309,7 @@ export default function QuestDetailPage() {
                   <div className="w-6 h-6 rounded-full bg-gray-200 text-gray-600 font-bold text-xs flex items-center justify-center">
                     {idx + 1}
                   </div>
-                  <span className="text-sm font-bold text-text-main">{task.title}</span>
+                  <span className="text-sm font-bold text-text-main whitespace-pre-wrap">{task.title}</span>
                 </li>
               ))}
             </ul>
