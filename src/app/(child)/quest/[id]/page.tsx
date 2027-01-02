@@ -6,7 +6,7 @@ import { type SubTask } from '@/types';
 import { useQuestSync } from '@/hooks/useQuestSync';
 import { useAppStore } from '@/store/useAppStore';
 import TaskSlider from '@/components/child/TaskSlider';
-import { ArrowLeft, Star, Compass, CheckCircle2, Clock, MapPin as MapPinIcon, Users, FileText, CheckSquare, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, Star, Compass, CheckCircle2, Clock, MapPin as MapPinIcon, Users, FileText, CheckSquare, Sparkles, Trash2, Edit } from 'lucide-react';
 import { getTodayLocalDateStr } from '@/lib/dateUtils';
 
 export default function QuestDetailPage() {
@@ -212,13 +212,24 @@ export default function QuestDetailPage() {
             <ArrowLeft className="w-5 h-5" />
             <span>予定表に戻る</span>
           </button>
-          <button
-            onClick={handleDelete}
-            className="flex items-center gap-1.5 text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shadow-sm border border-red-100"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>予定を削除</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {quest.status === 'todo' && (
+              <button
+                onClick={() => router.push(`/quest/new?edit=${quest.id}`)}
+                className="flex items-center gap-1.5 text-quest-mission hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shadow-sm border border-blue-100"
+              >
+                <Edit className="w-3.5 h-3.5" />
+                <span>変更</span>
+              </button>
+            )}
+            <button
+              onClick={handleDelete}
+              className="flex items-center gap-1.5 text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 px-3.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 shadow-sm border border-red-100"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>予定を削除</span>
+            </button>
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-md space-y-4">

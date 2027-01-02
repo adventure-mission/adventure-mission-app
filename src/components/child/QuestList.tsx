@@ -1,21 +1,31 @@
 'use client';
 
 import React from 'react';
-import { useRouter } from 'next/navigation';
 import { type MapPin } from '@/types';
+import { parseQuestStartMinutes } from '@/lib/missionReminder';
 import {
   Check,
   Hourglass,
   Star,
-  Clock,
   Sparkles,
-  Edit,
   Zap,
   Repeat,
   Crown,
   Flame,
-  Bell,
 } from 'lucide-react';
+
+function getTimeOfDayIcon(time?: string): { icon: string; label: string } | null {
+  const startMin = parseQuestStartMinutes(time);
+  if (startMin === null) return null;
+  if (startMin >= 300 && startMin < 720) return { icon: '🌅', label: '朝' };
+  if (startMin >= 720 && startMin < 1020) return { icon: '☀️', label: '昼' };
+  return { icon: '🌙', label: '夜' };
+}
+
+function getStampIcon(stamp: string): string {
+  const firstToken = stamp.trim().split(/\s+/)[0];
+  return firstToken || '💮';
+}
 
 interface QuestListProps {
   pins: MapPin[];
@@ -34,8 +44,6 @@ export default function QuestList({
   onShowAllClear,
   onStampClick,
 }: QuestListProps) {
-  const router = useRouter();
-
   // お休み以外の予定で全クリ判定（今日のタブのみ）
   const activePins = pins.filter((p) => p.status !== 'skipped');
   const isAllCompleted =
@@ -109,11 +117,10 @@ export default function QuestList({
       bonusStars,
       time,
       stamp,
-      goal,
-      notifyBeforeMinutes,
     } = pin;
 
     const isSpotlight = isToday && questId === nextTodoId;
+    const timeOfDay = getTimeOfDayIcon(time);
 
     let cardBgClass =
       'bg-white border-gray-200/80 hover:border-blue-300 shadow-xs';
@@ -144,55 +151,63 @@ export default function QuestList({
           <Sparkles className="absolute -top-1.5 -right-1 w-4 h-4 text-yellow-500 animate-bounce" />
         )}
 
-        {/* 上段: アイコン・バッジ・星数 */}
+        {/* 上段: 最小アイコン（種別・朝昼夜・星・スタンプ）＋ タイトル全文 */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-1">
             <div className="flex items-center gap-1 min-w-0">
               {renderQuestIcon(pin)}
-              {isSpotlight ? (
+              {isSpotlight && (
                 <span className="inline-flex items-center gap-0.5 text-[9px] font-black px-1.5 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xs shrink-0">
                   <Flame className="w-2.5 h-2.5 fill-white" />
                   <span>いま</span>
                 </span>
-              ) : isEventJudgmentDay && status !== 'skipped' ? (
-                <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded-full border border-amber-200 shrink-0">
-                  特別+{bonusStars ?? 5}★
-                </span>
-              ) : null}
-            </div>
-
-            <div className="flex items-center gap-0.5 shrink-0">
-              {Array.from({ length: difficulty }).map((_, i) => (
-                <Star
-                  key={i}
-                  className={`w-2.5 h-2.5 ${
-                    status === 'skipped'
-                      ? 'text-gray-300 fill-gray-300'
-                      : 'text-yellow-400 fill-yellow-400'
-                  }`}
-                />
-              ))}
-              {isEventJudgmentDay && status !== 'skipped' && (
-                <span className="text-[9px] font-black text-amber-600 ml-0.5">
-                  +{bonusStars ?? 5}
+              )}
+              {timeOfDay && (
+                <span
+                  className="text-sm leading-none shrink-0"
+                  title={`${timeOfDay.label}（${time}）`}
+                  aria-label={`${timeOfDay.label}の予定`}
+                >
+                  {timeOfDay.icon}
                 </span>
               )}
             </div>
-          </div>
 
-          {/* 時間・通知バッジ（1行にコンパクト表示） */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-text-muted bg-gray-100/80 px-1.5 py-0.5 rounded-md leading-tight">
-              <Clock className="w-2.5 h-2.5 text-gray-400 shrink-0" />
-              <span>{time || 'いつでも'}</span>
-            </span>
-
-            {status === 'todo' && time && notifyBeforeMinutes && notifyBeforeMinutes > 0 ? (
-              <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200">
-                <Bell className="w-2.5 h-2.5 text-amber-500" />
-                {notifyBeforeMinutes}分
+            <div className="flex items-center gap-1 shrink-0">
+              {stamp && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStampClick?.(questId);
+                  }}
+                  className="w-6 h-6 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-300 flex items-center justify-center text-xs leading-none active:scale-95 transition-transform"
+                  title={stamp}
+                  aria-label="スタンプを見る"
+                >
+                  {getStampIcon(stamp)}
+                </button>
+              )}
+              <span
+                className={`inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 py-0.5 rounded-full ${
+                  status === 'skipped'
+                    ? 'bg-gray-200 text-gray-500'
+                    : 'bg-yellow-50 text-amber-700 border border-yellow-200/80'
+                }`}
+              >
+                <Star
+                  className={`w-2.5 h-2.5 ${
+                    status === 'skipped'
+                      ? 'text-gray-400 fill-gray-400'
+                      : 'text-yellow-400 fill-yellow-400'
+                  }`}
+                />
+                <span>
+                  {difficulty}
+                  {isEventJudgmentDay && status !== 'skipped' ? `+${bonusStars ?? 5}` : ''}
+                </span>
               </span>
-            ) : null}
+            </div>
           </div>
 
           {/* ミッションタイトル全文表示（折り返し・見切れなし） */}
@@ -203,66 +218,31 @@ export default function QuestList({
           >
             {title}
           </h3>
-
-          {/* スポットライト時のみ目標を表示 */}
-          {isSpotlight && goal && (
-            <p className="text-[10px] font-bold text-blue-700 leading-snug break-words">
-              🎯 {goal}
-            </p>
-          )}
-
-          {/* スタンプ受け取り済みピル */}
-          {stamp && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStampClick?.(questId);
-              }}
-              className="inline-flex items-center gap-1 text-[10px] font-black text-amber-900 bg-amber-100/95 hover:bg-amber-200 px-2 py-0.5 rounded-lg border border-amber-300 active:scale-95 transition-transform break-words text-left"
-              title="スタンプを見る"
-            >
-              {stamp}
-            </button>
-          )}
         </div>
 
         {/* 下段: アクションエリア */}
         <div className="pt-0.5">
           {status === 'todo' && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  router.push(`/quest/new?edit=${questId}`);
-                }}
-                className="flex items-center justify-center w-8 h-8 border border-gray-200 bg-white hover:bg-gray-50 text-text-muted hover:text-text-main rounded-xl transition-all flex-shrink-0 active:scale-95"
-                title="予定を変更する"
-              >
-                <Edit className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (onComplete) {
-                    onComplete(questId);
-                  } else {
-                    onPinSelect(questId);
-                  }
-                }}
-                className={`flex-1 flex items-center justify-center gap-1 py-2 px-2 text-white text-xs font-black rounded-xl shadow-xs active:scale-95 transition-transform ${
-                  isSpotlight
-                    ? 'bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700'
-                    : 'bg-quest-mission hover:bg-blue-600'
-                }`}
-                title="完了して親に報告する"
-              >
-                <Check className="w-3.5 h-3.5 stroke-[3px]" />
-                <span>できた！</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onComplete) {
+                  onComplete(questId);
+                } else {
+                  onPinSelect(questId);
+                }
+              }}
+              className={`w-full flex items-center justify-center gap-1 py-2 px-2 text-white text-xs font-black rounded-xl shadow-xs active:scale-95 transition-transform ${
+                isSpotlight
+                  ? 'bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-600 hover:to-indigo-700'
+                  : 'bg-quest-mission hover:bg-blue-600'
+              }`}
+              title="完了して親に報告する"
+            >
+              <Check className="w-3.5 h-3.5 stroke-[3px]" />
+              <span>できた！</span>
+            </button>
           )}
 
           {status === 'pending' && (
